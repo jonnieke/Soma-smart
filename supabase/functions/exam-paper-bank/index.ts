@@ -115,8 +115,13 @@ serve(async (req) => {
       let expiresAtMs = 0;
       for (const ord of chronological) {
         const paidMs = Date.parse(ord.paid_at || ord.created_at || '0');
-        if (!Number.isFinite(paidMs) || paidMs <= 0) continue;
-        expiresAtMs = Math.max(expiresAtMs, paidMs) + 24 * 60 * 60 * 1000;
+        if (Number.isFinite(paidMs) && paidMs > 0) {
+          expiresAtMs = Math.max(expiresAtMs, paidMs) + 24 * 60 * 60 * 1000;
+        }
+        const explicitMs = ord.pass_expires_at ? Date.parse(ord.pass_expires_at) : 0;
+        if (Number.isFinite(explicitMs) && explicitMs > expiresAtMs) {
+          expiresAtMs = explicitMs;
+        }
       }
       const paperIds = Array.from(new Set(orders.map((o: any) => String(o.exam_id))));
       return json({

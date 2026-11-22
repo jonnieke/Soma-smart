@@ -98,36 +98,42 @@ serve(async (req) => {
         }
       }
 
-      // 2. Extend exam paper 24h pass for phone buyers by recording a KES 0 bonus extension order
+      // 2. Extend exam paper 24h pass for phone buyers via pass_expires_at (without violating amount > 0 check)
       if (last9) {
-        const { data: latestOrder } = await client
+        const { data: phoneOrders } = await client
           .from('exam_paper_orders')
-          .select('exam_id,buyer_token,buyer_name,buyer_phone,buyer_email,paid_at,created_at')
+          .select('id,exam_id,buyer_token,buyer_name,buyer_phone,buyer_email,paid_at,created_at,pass_expires_at')
           .eq('status', 'SUCCESS')
           .ilike('buyer_phone', `%${last9}`)
-          .order('paid_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (latestOrder) {
-          const extRef = `ADMIN_EXT_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-          const { error: insErr } = await client.from('exam_paper_orders').insert({
-            exam_id: latestOrder.exam_id,
-            buyer_token: latestOrder.buyer_token,
-            buyer_name: latestOrder.buyer_name || buyerName,
-            buyer_phone: latestOrder.buyer_phone || normalizedPhone,
-            buyer_email: latestOrder.buyer_email || rawEmail || null,
-            amount: 0,
-            status: 'SUCCESS',
-            reference_code: extRef,
-            paid_at: now.toISOString(),
-            updated_at: now.toISOString(),
-          });
-          if (!insErr) {
+          .order('paid_at', { ascending: false });
+        if (phoneOrders && phoneOrders.length > 0) {
+          const latestOrder = phoneOrders[0];
+          const chronological = [...phoneOrders].sort(
+            (a, b) =>
+              Date.parse(a.paid_at || a.created_at || '0') -
+              Date.parse(b.paid_at || b.created_at || '0')
+          );
+          let currentPassMs = 0;
+          for (const ord of chronological) {
+            const paidMs = Date.parse(ord.paid_at || ord.created_at || '0');
+            if (Number.isFinite(paidMs) && paidMs > 0) {
+              currentPassMs = Math.max(currentPassMs, paidMs) + 24 * 3600000;
+            }
+            const explicitMs = ord.pass_expires_at ? Date.parse(ord.pass_expires_at) : 0;
+            if (Number.isFinite(explicitMs) && explicitMs > currentPassMs) {
+              currentPassMs = explicitMs;
+            }
+          }
+          const extendedMs = Math.max(currentPassMs, now.getTime()) + hours * 3600000;
+          const extendedIso = new Date(extendedMs).toISOString();
+          const { error: updOrderErr } = await client
+            .from('exam_paper_orders')
+            .update({ pass_expires_at: extendedIso, updated_at: now.toISOString() })
+            .eq('id', latestOrder.id);
+          if (!updOrderErr) {
             paperOrderExtended = true;
-            if (!newExpiryIso) {
-              const latestMs = Date.parse(latestOrder.paid_at || latestOrder.created_at || now.toISOString());
-              const baseMs = Math.max(latestMs + 24 * 3600000, now.getTime());
-              newExpiryIso = new Date(baseMs + hours * 3600000).toISOString();
+            if (!newExpiryIso || extendedMs > Date.parse(newExpiryIso)) {
+              newExpiryIso = extendedIso;
             }
           }
         }
