@@ -130,7 +130,6 @@ export const FreeRevisionPoolPage: React.FC = () => {
     if (found) {
       openPoolItem(found);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedPoolId, remoteItems.length]);
 
   const openPoolItem = (item: LearnerPoolItem) => {

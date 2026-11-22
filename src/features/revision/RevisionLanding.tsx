@@ -225,7 +225,6 @@ function ExamPrepWorkspace({
         itemType: poolFilter,
         search: poolSearch,
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [grade, subject, poolFilter, poolSearch, poolVersion]
   );
 
@@ -245,7 +244,6 @@ function ExamPrepWorkspace({
     } catch {
       // ignore invalid URL search params
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handlePhoneLogin = async (e: React.FormEvent) => {
@@ -548,7 +546,6 @@ function ExamPrepWorkspace({
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recoveryOwner, isOnline]);
   const updateSession = (next: PrepSession) => {
     if (next.completed && !session?.completed) {

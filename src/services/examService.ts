@@ -39,7 +39,9 @@ const getCachedExams = (): Array<ExamAnalysis & { id: string | number }> => {
 const setCachedExams = (exams: unknown) => {
   try {
     localStorage.setItem(EXAMS_CACHE_KEY, JSON.stringify(exams));
-  } catch {}
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 };
 
 export const examService = {

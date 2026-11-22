@@ -904,7 +904,7 @@ export const LandingHome: React.FC<LandingHomeProps> = (props) => {
                   className="soma-btn-secondary"
                 >
                   <User className="h-4 w-4 text-blue-600" />
-                  <span>I'm a Teacher</span>
+                  <span>I&apos;m a Teacher</span>
                 </button>
               </div>
 
