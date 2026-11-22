@@ -136,6 +136,89 @@ export function PurchaseReport({ customerCare = false }: { customerCare?: boolea
     [status, setStatus] = useState(customerCare ? 'SUCCESS' : 'All statuses'),
     [page, setPage] = useState(0);
   const [contact, setContact] = useState<Purchase | null>(null);
+  const [extendingId, setExtendingId] = useState<string | null>(null);
+  const [extendResult, setExtendResult] = useState<{
+    name: string;
+    newExpiry?: string | null;
+    emailSent?: boolean;
+    smsSent?: boolean;
+    whatsappUrl?: string | null;
+    message?: string;
+    error?: string;
+  } | null>(null);
+
+  const handleExtend24h = async (r: Purchase) => {
+    setExtendingId(r.id);
+    setExtendResult(null);
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke('admin-purchases', {
+        body: {
+          action: 'extend_pass',
+          hours: 24,
+          name: r.name,
+          phone: r.phone,
+          email: r.email,
+          reference: r.reference,
+        },
+      });
+      if (fnErr || data?.error || !data?.ok) {
+        setExtendResult({
+          name: r.name,
+          error: data?.error || 'Could not extend access right now. Please try again.',
+        });
+      } else {
+        setExtendResult({
+          name: r.name,
+          newExpiry: data.newExpiry,
+          emailSent: Boolean(data.notifications?.emailSent),
+          smsSent: Boolean(data.notifications?.smsSent),
+          whatsappUrl: data.whatsappUrl || null,
+          message: data.message,
+        });
+        setRetry((prev) => prev + 1);
+      }
+    } catch {
+      setExtendResult({
+        name: r.name,
+        error: 'Network error while extending access.',
+      });
+    } finally {
+      setExtendingId(null);
+    }
+  };
+
+  // Detect duplicate SUCCESS payments (same phone, email, or name with >=2 paid orders within 24h)
+  const duplicateIds = useMemo(() => {
+    const paid = rows.filter((r) => r.status === 'SUCCESS' && Number(r.amount) > 0);
+    const ids = new Set<string>();
+    const buyerKey = (r: Purchase) => {
+      const digits = (r.phone || '').replace(/\D/g, '');
+      if (digits.length >= 9) return `p:${digits.slice(-9)}`;
+      if (r.email) return `e:${r.email.trim().toLowerCase()}`;
+      return `n:${r.name.trim().toLowerCase()}`;
+    };
+    const grouped = new Map<string, Purchase[]>();
+    for (const row of paid) {
+      const key = buyerKey(row);
+      const list = grouped.get(key) || [];
+      list.push(row);
+      grouped.set(key, list);
+    }
+    for (const list of grouped.values()) {
+      if (list.length < 2) continue;
+      const sorted = [...list].sort(
+        (a, b) => Date.parse(a.createdAt || '0') - Date.parse(b.createdAt || '0')
+      );
+      for (let i = 1; i < sorted.length; i += 1) {
+        const diffMs = Date.parse(sorted[i].createdAt) - Date.parse(sorted[i - 1].createdAt);
+        if (Number.isFinite(diffMs) && diffMs <= 24 * 60 * 60 * 1000) {
+          ids.add(sorted[i].id);
+          ids.add(sorted[i - 1].id);
+        }
+      }
+    }
+    return ids;
+  }, [rows]);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -283,6 +366,53 @@ export function PurchaseReport({ customerCare = false }: { customerCare?: boolea
               Refresh
             </button>
           </div>
+          {extendResult && (
+            <div
+              role="status"
+              className={`rounded-2xl border p-4 text-sm ${
+                extendResult.error
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+              }`}
+            >
+              {extendResult.error ? (
+                <p className="font-semibold">{extendResult.name}: {extendResult.error}</p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="font-bold">
+                    Extended {extendResult.name} by +24 hours
+                    {extendResult.newExpiry
+                      ? ` (active until ${new Date(extendResult.newExpiry).toLocaleString()})`
+                      : ''}
+                    .
+                  </p>
+                  <p className="text-xs text-emerald-800">
+                    Auto-notifications: Email {extendResult.emailSent ? 'sent' : 'not configured/missing'} · SMS{' '}
+                    {extendResult.smsSent ? 'sent' : 'not configured/missing'}.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {extendResult.whatsappUrl && (
+                      <a
+                        href={extendResult.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                      >
+                        Send confirmation on WhatsApp →
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExtendResult(null)}
+                      className="rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {contact && (
             <ContactDraft key={contact.id} purchase={contact} onClose={() => setContact(null)} />
           )}
@@ -322,6 +452,11 @@ export function PurchaseReport({ customerCare = false }: { customerCare?: boolea
                     <td className="p-4">
                       <strong>{money(r.amount)}</strong>
                       <p>{r.status}</p>
+                      {duplicateIds.has(r.id) && (
+                        <span className="mt-1 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                          Duplicate payment
+                        </span>
+                      )}
                     </td>
                     <td className="p-4">
                       <p>{new Date(r.createdAt).toLocaleString()}</p>
@@ -336,13 +471,25 @@ export function PurchaseReport({ customerCare = false }: { customerCare?: boolea
                       <p className="text-xs text-slate-500">{r.contactSource}</p>
                       <p>{r.phone || 'No phone saved'}</p>
                       <p className="break-all">{r.email}</p>
-                      <button
-                        className={`${field} mt-2`}
-                        disabled={r.status !== 'SUCCESS'}
-                        onClick={() => setContact(r)}
-                      >
-                        Message buyer
-                      </button>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          className={field}
+                          disabled={r.status !== 'SUCCESS'}
+                          onClick={() => setContact(r)}
+                        >
+                          Message buyer
+                        </button>
+                        {r.status === 'SUCCESS' && (
+                          <button
+                            type="button"
+                            disabled={extendingId === r.id}
+                            onClick={() => void handleExtend24h(r)}
+                            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                          >
+                            {extendingId === r.id ? 'Extending…' : 'Extend +24h & Notify'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

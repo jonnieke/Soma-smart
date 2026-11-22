@@ -85,14 +85,9 @@ serve(async (req) => {
       if (!last9) {
         return json({ error: 'Please enter a valid Kenyan phone number (last 9 digits).' }, 400);
       }
-      const { data: rpcResult, error: rpcError } = await supabase.rpc('restore_candidate_by_phone', {
-        p_phone: phone,
-      });
-      if (!rpcError && rpcResult) {
-        return json(rpcResult);
-      }
 
-      // Direct table fallback if RPC has not yet been applied
+      // Compute stacked 24h expiry chronologically across all SUCCESS orders so duplicate
+      // payments or admin +24h extensions always stack instead of losing paid time.
       const { data: orders, error: ordersError } = await supabase
         .from('exam_paper_orders')
         .select('*')
@@ -112,7 +107,17 @@ serve(async (req) => {
       }
       const latest = orders[0];
       const latestPaidMs = Date.parse(latest.paid_at || latest.created_at || new Date().toISOString());
-      const expiresAtMs = latestPaidMs + 24 * 60 * 60 * 1000;
+      const chronological = [...orders].sort(
+        (a, b) =>
+          Date.parse(a.paid_at || a.created_at || '0') -
+          Date.parse(b.paid_at || b.created_at || '0')
+      );
+      let expiresAtMs = 0;
+      for (const ord of chronological) {
+        const paidMs = Date.parse(ord.paid_at || ord.created_at || '0');
+        if (!Number.isFinite(paidMs) || paidMs <= 0) continue;
+        expiresAtMs = Math.max(expiresAtMs, paidMs) + 24 * 60 * 60 * 1000;
+      }
       const paperIds = Array.from(new Set(orders.map((o: any) => String(o.exam_id))));
       return json({
         found: true,
@@ -157,7 +162,8 @@ serve(async (req) => {
       if (examError || !exam || (!exam.file_url && !exam.file_path)) return json({ error: 'Paper is not available for sale.' }, 404);
 
       if (!renewPass && !isBundleOrder) {
-        const { data: existing } = await supabase
+        const last9 = extractLast9Digits(phone);
+        const { data: existingByToken } = await supabase
           .from('exam_paper_orders')
           .select('*')
           .eq('exam_id', examId)
@@ -166,7 +172,27 @@ serve(async (req) => {
           .order('paid_at', { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (existing) return json({ already_paid: true, reference: existing.reference_code });
+        if (existingByToken) return json({ already_paid: true, reference: existingByToken.reference_code });
+
+        if (last9) {
+          const { data: existingByPhone } = await supabase
+            .from('exam_paper_orders')
+            .select('*')
+            .eq('exam_id', examId)
+            .eq('status', 'SUCCESS')
+            .ilike('buyer_phone', `%${last9}`)
+            .order('paid_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (existingByPhone) {
+            // Link this browser's buyerToken to the existing paid order so they open it without paying twice.
+            await supabase
+              .from('exam_paper_orders')
+              .update({ buyer_token: buyerToken, updated_at: new Date().toISOString() })
+              .eq('id', existingByPhone.id);
+            return json({ already_paid: true, reference: existingByPhone.reference_code });
+          }
+        }
       }
 
       const orderAmount = isBundleOrder ? bundlePrice : paperPrice;

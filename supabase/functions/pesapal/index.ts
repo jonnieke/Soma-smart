@@ -141,10 +141,13 @@ const fulfillClaimedTransaction = async (supabase: ReturnType<typeof serviceClie
   if (tx.type !== 'SUBSCRIPTION') throw new Error('Unsupported payment transaction type');
   const duration = String(tx.description || '').match(/PLAN:(DAILY|WEEKLY|MONTHLY|TERMLY|ANNUAL)/)?.[1];
   if (!duration) throw new Error('Subscription transaction metadata is invalid');
-  const newExpiry = addDuration(duration);
   const { data: profile, error: profileError } = await supabase.from('profiles').select('subscription_expiry').eq('id', tx.user_id).maybeSingle();
   if (profileError) throw profileError;
+  const now = new Date();
   const currentExpiry = profile?.subscription_expiry ? new Date(profile.subscription_expiry) : null;
+  // Stack paid time onto any active future expiry so duplicate or early renewals never lose money.
+  const baseDate = currentExpiry && Number.isFinite(currentExpiry.getTime()) && currentExpiry > now ? currentExpiry : now;
+  const newExpiry = addDuration(duration, baseDate);
   if (!currentExpiry || !Number.isFinite(currentExpiry.getTime()) || newExpiry > currentExpiry) {
     const { error } = await supabase.from('profiles').update({ subscription_tier: duration, subscription_expiry: newExpiry.toISOString() }).eq('id', tx.user_id);
     if (error) throw error;

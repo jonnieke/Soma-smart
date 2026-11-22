@@ -27,7 +27,171 @@ serve(async (req) => {
       .filter(Boolean);
     if (error || !auth.user?.email || !admins.includes(auth.user.email.toLowerCase()))
       return json({ error: 'Admin authorization required' }, 403);
-    const { days = 30 } = await req.json();
+    const payload = await req.json();
+
+    // Admin 1-click duplicate-payment remedy: extend pass/subscription by +hours and notify buyer.
+    if (payload?.action === 'extend_pass') {
+      const hours = Math.min(720, Math.max(1, Number(payload.hours || 24)));
+      const buyerName = String(payload.name || 'Learner').trim();
+      const rawPhone = String(payload.phone || '').trim();
+      const rawEmail = String(payload.email || '').trim();
+      const reference = String(payload.reference || '').trim();
+      const digits = rawPhone.replace(/\D/g, '');
+      const last9 = digits.length >= 9 ? digits.slice(-9) : '';
+      const normalizedPhone = last9 ? `254${last9}` : '';
+
+      const now = new Date();
+      let newExpiryIso: string | null = null;
+      let profileUpdated = false;
+      let paperOrderExtended = false;
+
+      // 1. Extend matching profile subscription_expiry (via transaction reference, phone, or email)
+      let targetUserId: string | null = null;
+      if (reference) {
+        const { data: txRow } = await client
+          .from('transactions')
+          .select('user_id')
+          .eq('reference_code', reference)
+          .maybeSingle();
+        if (txRow?.user_id && /^[0-9a-f-]{36}$/i.test(String(txRow.user_id))) {
+          targetUserId = String(txRow.user_id);
+        }
+      }
+      if (!targetUserId && rawEmail) {
+        const { data: profByEmail } = await client
+          .from('profiles')
+          .select('id')
+          .ilike('email', rawEmail)
+          .limit(1)
+          .maybeSingle();
+        if (profByEmail?.id) targetUserId = String(profByEmail.id);
+      }
+      if (!targetUserId && last9) {
+        const { data: profByPhone } = await client
+          .from('profiles')
+          .select('id')
+          .ilike('phone', `%${last9}`)
+          .limit(1)
+          .maybeSingle();
+        if (profByPhone?.id) targetUserId = String(profByPhone.id);
+      }
+
+      if (targetUserId) {
+        const { data: prof } = await client
+          .from('profiles')
+          .select('subscription_expiry,subscription_tier')
+          .eq('id', targetUserId)
+          .maybeSingle();
+        const current = prof?.subscription_expiry ? new Date(prof.subscription_expiry) : null;
+        const base = current && Number.isFinite(current.getTime()) && current > now ? current : now;
+        const extended = new Date(base.getTime() + hours * 3600000);
+        const { error: updErr } = await client
+          .from('profiles')
+          .update({
+            subscription_expiry: extended.toISOString(),
+            subscription_tier: prof?.subscription_tier && prof.subscription_tier !== 'FREE' ? prof.subscription_tier : 'DAILY',
+          })
+          .eq('id', targetUserId);
+        if (!updErr) {
+          profileUpdated = true;
+          newExpiryIso = extended.toISOString();
+        }
+      }
+
+      // 2. Extend exam paper 24h pass for phone buyers by recording a KES 0 bonus extension order
+      if (last9) {
+        const { data: latestOrder } = await client
+          .from('exam_paper_orders')
+          .select('exam_id,buyer_token,buyer_name,buyer_phone,buyer_email,paid_at,created_at')
+          .eq('status', 'SUCCESS')
+          .ilike('buyer_phone', `%${last9}`)
+          .order('paid_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (latestOrder) {
+          const extRef = `ADMIN_EXT_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+          const { error: insErr } = await client.from('exam_paper_orders').insert({
+            exam_id: latestOrder.exam_id,
+            buyer_token: latestOrder.buyer_token,
+            buyer_name: latestOrder.buyer_name || buyerName,
+            buyer_phone: latestOrder.buyer_phone || normalizedPhone,
+            buyer_email: latestOrder.buyer_email || rawEmail || null,
+            amount: 0,
+            status: 'SUCCESS',
+            reference_code: extRef,
+            paid_at: now.toISOString(),
+            updated_at: now.toISOString(),
+          });
+          if (!insErr) {
+            paperOrderExtended = true;
+            if (!newExpiryIso) {
+              const latestMs = Date.parse(latestOrder.paid_at || latestOrder.created_at || now.toISOString());
+              const baseMs = Math.max(latestMs + 24 * 3600000, now.getTime());
+              newExpiryIso = new Date(baseMs + hours * 3600000).toISOString();
+            }
+          }
+        }
+      }
+
+      const readableExpiry = newExpiryIso
+        ? new Date(newExpiryIso).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })
+        : `${hours} additional hours`;
+      const message = `Hello ${buyerName}, we noticed a duplicate payment on your Soma AI account. So you do not lose any money, we have extended your study access by an extra ${hours} hours (now active until ${readableExpiry}). Continue learning at https://www.somaai.co.ke/learner or restore your pass at https://www.somaai.co.ke/exam-papers. Thank you for studying with Soma AI!`;
+
+      // 3. Best-effort automatic notifications (Resend email + Africa's Talking SMS)
+      let emailSent = false;
+      let smsSent = false;
+      const resendKey = Deno.env.get('RESEND_API_KEY');
+      if (resendKey && rawEmail) {
+        try {
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: Deno.env.get('NOTIFICATION_EMAIL_FROM') || 'SomaAI <noreply@somaai.co.ke>',
+              to: [rawEmail],
+              subject: `Your Soma AI access has been extended by +${hours} hours`,
+              html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a"><h2>Soma AI Access Extended (+${hours} hrs)</h2><p>${message}</p></div>`,
+            }),
+          });
+          emailSent = res.ok;
+        } catch { /* non-blocking */ }
+      }
+
+      const atUser = Deno.env.get('AFRICASTALKING_USERNAME');
+      const atKey = Deno.env.get('AFRICASTALKING_API_KEY');
+      if (atUser && atKey && normalizedPhone) {
+        try {
+          const form = new URLSearchParams();
+          form.set('username', atUser);
+          form.set('to', `+${normalizedPhone}`);
+          form.set('message', message.slice(0, 480));
+          const res = await fetch('https://api.africastalking.com/version1/messaging', {
+            method: 'POST',
+            headers: { apiKey: atKey, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body: form,
+          });
+          smsSent = res.ok;
+        } catch { /* non-blocking */ }
+      }
+
+      const whatsappUrl = normalizedPhone
+        ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`
+        : null;
+
+      return json({
+        ok: true,
+        profileUpdated,
+        paperOrderExtended,
+        extendedHours: hours,
+        newExpiry: newExpiryIso,
+        notifications: { emailSent, smsSent },
+        message,
+        whatsappUrl,
+      });
+    }
+
+    const { days = 30 } = payload;
     if (![0, 7, 30, 90, 365].includes(days))
       return json({ error: 'Choose a valid reporting period' }, 400);
     const until = new Date().toISOString();
