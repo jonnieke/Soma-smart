@@ -97,6 +97,7 @@ const AdminEducationIntelligenceView = React.lazy(() => safeImport(() => import(
 const TeacherContentOSView = React.lazy(() => safeImport(() => import('./features/teacher/TeacherContentOSView').then(module => ({ default: module.TeacherContentOSView }))));
 const CurriculumReviewPage = React.lazy(() => safeImport(() => import('./features/teacher/CurriculumReviewPage')));
 const SomaTeacherReadinessPage = React.lazy(() => safeImport(() => import('./features/teacher/SomaTeacherReadinessPage')));
+const SomaTeacherPilotAdminPage = React.lazy(() => safeImport(() => import('./features/admin/SomaTeacherPilotAdminPage')));
 const SomaTeacherDevelopmentPage = React.lazy(() => safeImport(() => import('./features/teacher/SomaTeacherDevelopmentPage')));
 const SchoolContentLibraryView = React.lazy(() => safeImport(() => import('./features/school/SchoolContentLibraryView').then(module => ({ default: module.SchoolContentLibraryView }))));
 const PublisherPortalView = React.lazy(() => safeImport(() => import('./features/publisher/PublisherPortalView').then(module => ({ default: module.PublisherPortalView }))));
@@ -400,6 +401,7 @@ const App: React.FC = () => {
                             <Route path="/teacher/syllabus" element={<TeacherPage />} />
                             <Route path="/parent" element={<ParentPage />} />
                             <Route path="/admin" element={<AdminGuard onNavigateBack={() => navigate('/')}><AdminDashboard onNavigate={() => navigate('/')} /></AdminGuard>} />
+                            <Route path="/admin/soma-teacher-pilot" element={<AdminGuard onNavigateBack={() => navigate('/')}><SomaTeacherPilotAdminPage /></AdminGuard>} />
                             <Route path="/admin/knowledge" element={<AdminGuard onNavigateBack={() => navigate('/')}><AdminKnowledgeBase /></AdminGuard>} />
                             <Route path="/admin/assessment-engine" element={<AdminGuard onNavigateBack={() => navigate('/')}><AdminAssessmentEngine /></AdminGuard>} />
                             <Route path="/revision" element={<RevisionPortal />} />
