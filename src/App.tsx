@@ -22,6 +22,7 @@ import { GA_MEASUREMENT_ID } from './config/analytics';
 import { TelegramService } from './services/telegramService';
 import { ROUTE_ALIASES } from './config/routeAliases';
 import { RedirectKeepQuery } from './components/RedirectKeepQuery';
+import { captureReferralFromUrl } from './services/referralAttribution';
 
 // Lazy Load Pages for Performance
 const LandingPage = React.lazy(() => safeImport(() => import('./pages/LandingPage').then(module => ({ default: module.LandingPage }))));
@@ -149,7 +150,13 @@ const PageLoader = () => (
 
 const GlobalNavigation: React.FC = () => {
     const navigate = useNavigate();
-    const { pathname } = useLocation();
+    const { pathname, search } = useLocation();
+
+    React.useEffect(() => {
+        if (search && search.includes('ref=')) {
+            captureReferralFromUrl(search);
+        }
+    }, [search]);
 
     // Learner navigation mirrors the three doors. Teacher, school and admin
     // areas are reached from the homepage footer or their own URLs.

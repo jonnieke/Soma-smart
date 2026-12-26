@@ -13,20 +13,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ExplanationResult, QuizData, ViewState, SubscriptionPlan, LearnerProfile, LearnerActivity, UserRole, PodcastScript, ChatMessage, RevisionMode, TeacherActivity, EducationLevel, StudyNote } from '../../types';
-import { PricingPage } from '../subscription/PricingPage';
-import { PaymentFlow } from '../subscription/PaymentFlow';
-import { LEARNING_CREDIT_PACKS, STUDENT_PLANS, TEACHER_PLANS, DOWNLOAD_PASS } from '../../data/pricing';
-import { RegistrationModal } from '../../components/RegistrationModal'; // Assuming path
-import { GA_MEASUREMENT_ID } from '../../config/analytics';
-import { LoginModal } from '../../components/LoginModal'; // Assuming path
-import { AIFeedbackButtons } from '../../components/AIFeedbackButtons';
-import { LogoutModal } from '../../components/LogoutModal';
-import { ParentPinModal } from '../../components/ParentPinModal';
 import { MarkdownText, Button, Card } from '../../components/Shared';
 import { LearnerClassroom } from './classroom/LearnerClassroom';
 import { initialClassroomLesson, starterClassroomLesson, protectingSoilLesson, photosynthesisLesson, nextClassroomTopic, isClassroomNoteSaved, isClassroomLimitError } from './classroom/classroomLessons';
 import { heroAnswerContinuation } from './answer/heroAnswerContinuation';
-import { MasteryDashboard } from '../../components/MasteryDashboard';
 import {
   calculateTotalXP, calculateLevel,
   calculateStreak, calculateSubjectPerformance, getDailyChallenge
@@ -46,18 +36,29 @@ import { ReadingNavigation, ReadingToolbar, ReadingPager } from './home/ReadingC
 import { classroomService, StudentClassroomSummary } from '../../services/classroomService';
 import { getBulkMasteryMemories } from '../../services/learnerMemoryService';
 import { getLearnerCtaVariant } from '../../utils/abExperiments';
-import { QuestRoadmap } from './QuestRoadmap';
-import { LearningPathView } from './LearningPathView';
 import { safeImport } from '../../utils/safeImport';
 import { PlanLimitError, formatLearningCredits, getPlanLimit, getPlanUsage, getCreditPackExpiry, hasActive24hPhonePass } from '../../services/planLimitService';
 import { pesapalService } from '../../services/pesapalService';
 import { supabase } from '../../lib/supabase';
 import { trackAnalyticsEvent } from '../../services/analyticsEventService';
 import { extractTextFromURL } from '../../services/contextService';
-import { LearnerNotebook } from './LearnerNotebook';
 import { getNotebookOwnerKey, migrateGuestNotebook, saveStudyNote, syncNotebookFromCloud, loadStudyNotes, NOTEBOOK_CHANGED_EVENT } from '../../services/notebookService';
 import { formatAkiliAnswerForWhatsApp, formatParentConnectionForWhatsApp, formatQuizResultForWhatsApp, formatWeeklyProgressForWhatsApp, normalizeWhatsAppPhone, openWhatsAppShare } from '../../services/whatsappService';
 import { isKiswahiliSubject } from '../../services/academicLanguagePolicy';
+import { LEARNING_CREDIT_PACKS, STUDENT_PLANS, TEACHER_PLANS, DOWNLOAD_PASS } from '../../data/pricing';
+import { RegistrationModal } from '../../components/RegistrationModal';
+import { GA_MEASUREMENT_ID } from '../../config/analytics';
+import { LoginModal } from '../../components/LoginModal';
+import { AIFeedbackButtons } from '../../components/AIFeedbackButtons';
+import { LogoutModal } from '../../components/LogoutModal';
+import { ParentPinModal } from '../../components/ParentPinModal';
+
+const PricingPage = React.lazy(() => safeImport(() => import('../subscription/PricingPage').then(module => ({ default: module.PricingPage }))));
+const PaymentFlow = React.lazy(() => safeImport(() => import('../subscription/PaymentFlow').then(module => ({ default: module.PaymentFlow }))));
+const MasteryDashboard = React.lazy(() => safeImport(() => import('../../components/MasteryDashboard').then(module => ({ default: module.MasteryDashboard }))));
+const QuestRoadmap = React.lazy(() => safeImport(() => import('./QuestRoadmap').then(module => ({ default: module.QuestRoadmap }))));
+const LearningPathView = React.lazy(() => safeImport(() => import('./LearningPathView').then(module => ({ default: module.LearningPathView }))));
+const LearnerNotebook = React.lazy(() => safeImport(() => import('./LearnerNotebook').then(module => ({ default: module.LearnerNotebook }))));
 
 const RevisionLanding = React.lazy(() => safeImport(() => import('../revision/RevisionLanding').then(module => ({ default: module.RevisionLanding }))));
 const RevisionSession = React.lazy(() => safeImport(() => import('../revision/RevisionSession').then(module => ({ default: module.RevisionSession }))));
@@ -69,7 +70,9 @@ const ReferralView = React.lazy(() => safeImport(() => import('./ReferralView').
 const loadMemoryService = () => safeImport(() => import('../../services/learnerMemoryService'));
 
 const loadGeminiService = () => safeImport(() => import('../../services/learnerGeminiService'));
-import { RateLimitError, transcribeAudioForChat } from '../../services/geminiService';
+import { RateLimitError } from '../../services/aiErrors';
+const transcribeAudioForChat = async (...args: [string, string, ('en' | 'sw')?]) =>
+  (await safeImport(() => import('../../services/geminiService'))).transcribeAudioForChat(...args);
 import { VoiceQuestionRecorder } from './voice/VoiceQuestionRecorder';
 
 const fileToGenerativePart = async (...args: any[]) => (await loadGeminiService()).fileToGenerativePart(...args as [File]);
@@ -4296,24 +4299,28 @@ ${explanation.explanation}
             ))}
           </div>
           {questSubTabState === 'MAP' ? (
-            <QuestRoadmap
-              onStudyTopic={handleQuestStudyTopic}
-              onTakeQuiz={handleQuestTakeQuiz}
-              onListenRecap={handleQuestListenRecap}
-              cloudMemoryRow={cloudMemoryRow}
-            />
+            <React.Suspense fallback={<DeferredViewLoader />}>
+              <QuestRoadmap
+                onStudyTopic={handleQuestStudyTopic}
+                onTakeQuiz={handleQuestTakeQuiz}
+                onListenRecap={handleQuestListenRecap}
+                cloudMemoryRow={cloudMemoryRow}
+              />
+            </React.Suspense>
           ) : (
             <div className="p-4 md:p-6">
-              <LearningPathView
-                grade={gradeLabel}
-                subjects={subjectsForPath.length > 0 ? subjectsForPath : ['Mathematics', 'English', 'Science']}
-                masteryMap={masteryMapForPath}
-                completedTopics={strongTopicsForPath}
-                weakTopics={weakTopicsForPath}
-                streak={cloudMemoryRow?.streak_days - 0}
-                avgScore={cloudMemoryRow?.avg_score - 0}
-                onStartTopic={handleQuestStudyTopic}
-              />
+              <React.Suspense fallback={<DeferredViewLoader />}>
+                <LearningPathView
+                  grade={gradeLabel}
+                  subjects={subjectsForPath.length > 0 ? subjectsForPath : ['Mathematics', 'English', 'Science']}
+                  masteryMap={masteryMapForPath}
+                  completedTopics={strongTopicsForPath}
+                  weakTopics={weakTopicsForPath}
+                  streak={cloudMemoryRow?.streak_days - 0}
+                  avgScore={cloudMemoryRow?.avg_score - 0}
+                  onStartTopic={handleQuestStudyTopic}
+                />
+              </React.Suspense>
             </div>
           )}
         </div>
@@ -4947,6 +4954,7 @@ ${explanation.explanation}
 
     if (mode === 'NOTEBOOK') {
       return (
+        <React.Suspense fallback={<DeferredViewLoader />}>
         <LearnerNotebook
           ownerKey={notebookOwnerKey}
           grade={studentProfile?.grade}
@@ -5054,6 +5062,7 @@ ${explanation.explanation}
             }
           }}
         />
+        </React.Suspense>
       );
     }
 
@@ -7216,6 +7225,7 @@ ${explanation.explanation}
 
     if (mode === 'PRICING') {
       return (
+        <React.Suspense fallback={<DeferredViewLoader />}>
         <PricingPage
           currentTier={subscriptionPlan}
           isPro={isPro}
@@ -7244,11 +7254,13 @@ ${explanation.explanation}
           }}
           onClose={() => setMode('MENU')}
         />
+        </React.Suspense>
       );
     }
 
     if (mode === 'PAYMENT' && selectedPlan) {
       return (
+        <React.Suspense fallback={<DeferredViewLoader />}>
         <PaymentFlow
           plan={selectedPlan}
           materialId={pendingMaterialId || undefined}
@@ -7307,6 +7319,7 @@ ${explanation.explanation}
             handlePricingNavigation();
           }}
         />
+        </React.Suspense>
       );
     }
 
@@ -7315,20 +7328,22 @@ ${explanation.explanation}
         <div className="bg-slate-50 min-h-screen pb-32 max-w-4xl mx-auto shadow-2xl border-x border-slate-100 flex flex-col">
           {/* Download Overage Payment Modal */}
           {showDownloadPayment && (
-            <PaymentFlow
-              plan={SINGLE_DOWNLOAD_PLAN}
-              onSuccess={() => {
-                setShowDownloadPayment(false);
-                if (pendingDownloadMaterial) {
-                  handleDownloadAIRevisionNotes(pendingDownloadMaterial, true);
+            <React.Suspense fallback={<DeferredViewLoader />}>
+              <PaymentFlow
+                plan={SINGLE_DOWNLOAD_PLAN}
+                onSuccess={() => {
+                  setShowDownloadPayment(false);
+                  if (pendingDownloadMaterial) {
+                    handleDownloadAIRevisionNotes(pendingDownloadMaterial, true);
+                    setPendingDownloadMaterial(null);
+                  }
+                }}
+                onCancel={() => {
+                  setShowDownloadPayment(false);
                   setPendingDownloadMaterial(null);
-                }
-              }}
-              onCancel={() => {
-                setShowDownloadPayment(false);
-                setPendingDownloadMaterial(null);
-              }}
-            />
+                }}
+              />
+            </React.Suspense>
           )}
 
           {/* Header */}
@@ -8545,19 +8560,21 @@ ${explanation.explanation}
       {/* MASTERY DASHBOARD MODAL */}
       <AnimatePresence>
         {showMasteryDashboard && (
-          <MasteryDashboard
-            masteryGraph={masteryGraph}
-            srItems={dueForReview}
-            streak={streak}
-            totalXP={totalXP}
-            onClose={() => setShowMasteryDashboard(false)}
-            onPractice={(topic) => {
-              setShowMasteryDashboard(false);
-              setPromptText(topic);
-              setMode('MENU');
-              setTimeout(() => handlePromptSubmit(), 150);
-            }}
-          />
+          <React.Suspense fallback={<DeferredViewLoader />}>
+            <MasteryDashboard
+              masteryGraph={masteryGraph}
+              srItems={dueForReview}
+              streak={streak}
+              totalXP={totalXP}
+              onClose={() => setShowMasteryDashboard(false)}
+              onPractice={(topic) => {
+                setShowMasteryDashboard(false);
+                setPromptText(topic);
+                setMode('MENU');
+                setTimeout(() => handlePromptSubmit(), 150);
+              }}
+            />
+          </React.Suspense>
         )}
       </AnimatePresence>
 

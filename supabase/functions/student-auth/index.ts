@@ -61,6 +61,8 @@ const sanitizeProfile = (profile: Record<string, any>) => ({
   full_name: profile.full_name,
   grade: profile.grade,
   student_id: profile.student_id,
+  referral_code: profile.referral_code ?? null,
+  referred_by: profile.referred_by ?? null,
   school_id: profile.school_id ?? null,
   email: profile.email ?? null,
   phone: profile.phone ?? null,
@@ -134,6 +136,8 @@ serve(async (req: Request) => {
         throw new Error(codeErr?.message || 'Could not allocate unique student code');
       }
       const studentCode = String(generatedCode);
+      const referralCode = `SOMO-${studentCode.replace(/^(SOMA|SS)-?/i, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()}`;
+      const referredBy = String(body.referredBy || '').trim().toUpperCase().slice(0, 24) || null;
 
       const syntheticEmail = `${studentCode.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}@students.somaai.co.ke`;
       const { data: createdAuth, error: authErr } = await supabase.auth.admin.createUser({
@@ -155,6 +159,7 @@ serve(async (req: Request) => {
         full_name: name,
         grade,
         student_id: studentCode,
+        referral_code: referralCode,
         recovery_pin: null,
         recovery_pin_hash: pinHash,
         phone,
@@ -179,9 +184,29 @@ serve(async (req: Request) => {
         throw new Error(dbErr.message);
       }
 
+      let referralApplied = false;
+      if (referredBy) {
+        try {
+          const { data: refRes } = await supabase.rpc('claim_student_referral', {
+            p_referred_user_id: userId,
+            p_referral_code: referredBy,
+          });
+          referralApplied = Boolean((refRes as Record<string, unknown> | null)?.applied);
+        } catch (refErr) {
+          console.warn('Referral claim skipped:', refErr);
+        }
+      }
+
       const studentToken = await signStudentToken({ uid: userId, code: studentCode });
       return json(
-        { userId, studentCode, studentToken, profile: sanitizeProfile(inserted) },
+        {
+          userId,
+          studentCode,
+          referralCode,
+          referralApplied,
+          studentToken,
+          profile: sanitizeProfile(inserted),
+        },
         201,
         corsHeaders
       );

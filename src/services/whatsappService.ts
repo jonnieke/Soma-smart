@@ -1,5 +1,6 @@
 import { StudyNote } from '../types';
 import { SUPPORT_WHATSAPP_PHONE } from '../config/supportConfig';
+import { appendReferralParam } from './referralAttribution';
 
 const WHATSAPP_MESSAGE_LIMIT = 1800;
 const SOMO_LEARNER_URL = 'https://somaai.co.ke/learner';
@@ -68,13 +69,14 @@ export const openWhatsAppShare = (message: string, phone?: string | null) => {
   if (!popup) window.location.assign(url);
 };
 
-export const formatStudyNoteForWhatsApp = (note: StudyNote) => {
+export const formatStudyNoteForWhatsApp = (note: StudyNote, referralCode?: string) => {
   const heading = [note.subject, note.grade].filter(Boolean).join(' | ');
   const availableForContent = Math.max(300, WHATSAPP_MESSAGE_LIMIT - heading.length - note.title.length - 180);
   const content = compactText(note.content);
   const trimmedContent = content.length > availableForContent
     ? `${content.slice(0, availableForContent).trimEnd()}...`
     : content;
+  const targetUrl = appendReferralParam(SOMO_LEARNER_URL, referralCode);
 
   return [
     '*Soma AI Study Note*',
@@ -83,7 +85,7 @@ export const formatStudyNoteForWhatsApp = (note: StudyNote) => {
     '',
     trimmedContent,
     '',
-    `Revise, listen and practise on Soma AI: ${SOMO_LEARNER_URL}`,
+    `Revise, listen and practise on Soma AI: ${targetUrl}`,
   ].filter((line, index, lines) => line || (index > 0 && lines[index - 1])).join('\n');
 };
 
@@ -93,6 +95,7 @@ export const formatAkiliAnswerForWhatsApp = (answer: {
   summaryPoints?: string[];
   subject?: string;
   grade?: string;
+  referralCode?: string;
 }) => {
   const topic = cleanShareText(answer.topic).slice(0, 120);
   const context = [answer.subject, answer.grade]
@@ -104,7 +107,7 @@ export const formatAkiliAnswerForWhatsApp = (answer: {
     .slice(0, 5)
     .map(point => cleanShareText(point).slice(0, 180));
   const summaryPoints = rawSummaryPoints.map(point => `- ${point}`);
-  const footer = `Learn, listen and practise on Soma AI: ${SOMO_LEARNER_URL}`;
+  const footer = `Learn, listen and practise on Soma AI: ${appendReferralParam(SOMO_LEARNER_URL, answer.referralCode)}`;
   const cleanedExplanation = cleanShareText(answer.explanation);
   const baseExplanation = cleanedExplanation.length >= 180
     ? cleanedExplanation
@@ -188,6 +191,7 @@ export const formatQuizResultForWhatsApp = (result: {
   topic: string;
   score: number;
   grade?: string;
+  referralCode?: string;
 }) => {
   const score = Math.max(0, Math.min(100, Math.round(result.score)));
   const topic = compactText(result.topic).slice(0, 120);
@@ -205,7 +209,7 @@ export const formatQuizResultForWhatsApp = (result: {
     `Quiz score: *${score}%*`,
     encouragement,
     '',
-    `Keep learning with Akili: ${SOMO_LEARNER_URL}`,
+    `Keep learning with Akili: ${appendReferralParam(SOMO_LEARNER_URL, result.referralCode)}`,
   ].join('\n');
 };
 export const formatStudyPackForWhatsApp = (notes: StudyNote[], grade?: string) => {

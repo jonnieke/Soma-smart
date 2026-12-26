@@ -7,6 +7,7 @@ import { warnIfDev } from '../utils/logger';
 import { getLearningCredits, grantLearningCredits as grantLocalLearningCredits, sanitizeLearningCredits } from '../services/planLimitService';
 import { generateStudentCode, studentCodeVariants } from '../utils/studentCode';
 import { clearStoredStudentToken, getStoredStudentToken, setStoredStudentToken } from '../services/studentAuthHeaders';
+import { clearPendingReferralCode, getPendingReferralCode } from '../services/referralAttribution';
 
 // Update interface
 interface AppContextType {
@@ -1075,6 +1076,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setRole(UserRole.NONE);
 
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const pendingReferralCode = getPendingReferralCode();
       if (supabaseUrl) {
         const regRes = await fetch(`${supabaseUrl}/functions/v1/student-auth/register`, {
           method: 'POST',
@@ -1087,6 +1089,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             educationLevel: regEducationLevel || EducationLevel.SENIOR,
             institutionName: institutionName || null,
             sessionId: browserSessionId,
+            referredBy: pendingReferralCode,
           }),
         });
         if (regRes.ok) {
@@ -1094,6 +1097,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const newCode: string = payload.studentCode;
           const userId: string = payload.userId;
           if (payload.studentToken) setStoredStudentToken(payload.studentToken);
+          clearPendingReferralCode();
           setStudentCode(newCode);
           setStudentProfile({ id: userId, name, grade, parentPhone, educationLevel: regEducationLevel || EducationLevel.SENIOR, institutionName });
           setUserId(userId);

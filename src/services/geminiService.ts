@@ -15,22 +15,9 @@ import { supabase } from "../lib/supabase";
 import { buildGeminiUsagePayload, inferAiFeature, trackUsageCost } from "./usageCostService";
 import { assertPlanLimit, recordPlanUsage } from "./planLimitService";
 import { getStudentAuthHeaders } from "./studentAuthHeaders";
+import { RateLimitError, SystemQuotaError } from "./aiErrors";
 
-// Custom error thrown when the backend returns 429 (usage limit exceeded).
-// Callers can instanceof-check this to show login/register UI instead of a generic error.
-export class RateLimitError extends Error {
-  constructor(message = 'Daily AI limit reached. Please register or log in to continue.', public allowance?: AiAllowance) {
-    super(message);
-    this.name = 'RateLimitError';
-  }
-}
-
-export class SystemQuotaError extends Error {
-  constructor(message = 'System is currently at capacity. Please try again later.') {
-    super(message);
-    this.name = 'SystemQuotaError';
-  }
-}
+export { RateLimitError, SystemQuotaError };
 
 const SchemaType = {
   STRING: "string",

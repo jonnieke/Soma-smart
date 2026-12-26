@@ -13,6 +13,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  GRADE10_TOP10_PRIORITY_IDS,
+  isGrade10PrioritySubject,
   type Grade10OfficialStrandRecord,
   type Grade10PathwayId,
   type Grade10SubjectRecord,
@@ -49,6 +51,7 @@ export const Grade10CurriculumStagingPanel: React.FC<Grade10CurriculumStagingPan
   const [roleFilter, setRoleFilter] = useState<Grade10SubjectRole | 'all'>('all');
   const [search, setSearch] = useState('');
   const [mismatchedOnly, setMismatchedOnly] = useState(false);
+  const [priorityOnly, setPriorityOnly] = useState(false);
 
   const [liveStatuses, setLiveStatuses] = useState<Record<string, Grade10LiveSubjectStatus>>({});
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
@@ -104,14 +107,20 @@ export const Grade10CurriculumStagingPanel: React.FC<Grade10CurriculumStagingPan
 
   const filteredSubjects = useMemo(
     () =>
-      grade10CurriculumService.listSubjects({
-        pathway: pathwayFilter,
-        role: roleFilter,
-        search,
-        mismatchedOnly,
-      }),
-    [pathwayFilter, roleFilter, search, mismatchedOnly]
+      grade10CurriculumService
+        .listSubjects({
+          pathway: pathwayFilter,
+          role: roleFilter,
+          search,
+          mismatchedOnly,
+        })
+        .filter((s) => !priorityOnly || isGrade10PrioritySubject(s.id)),
+    [pathwayFilter, roleFilter, search, mismatchedOnly, priorityOnly]
   );
+
+  const priorityApprovedCount = GRADE10_TOP10_PRIORITY_IDS.filter(
+    (id) => liveStatuses[id]?.learner_publish_allowed
+  ).length;
 
   const selectedSubject: Grade10SubjectRecord | undefined = useMemo(
     () =>
@@ -367,15 +376,26 @@ export const Grade10CurriculumStagingPanel: React.FC<Grade10CurriculumStagingPan
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mismatchedOnly}
-              onChange={(e) => setMismatchedOnly(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            Show mismatched sources only
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={priorityOnly}
+                onChange={(e) => setPriorityOnly(e.target.checked)}
+                className="rounded border-indigo-300"
+              />
+              Top 10 Launch Priority only ({priorityApprovedCount}/10 approved)
+            </label>
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mismatchedOnly}
+                onChange={(e) => setMismatchedOnly(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Show mismatched sources only
+            </label>
+          </div>
           <p className="text-slate-600 dark:text-slate-400">
             Senior School structure: {release.senior_school_structure.weekly_lessons} weekly
             lessons × {release.senior_school_structure.lesson_duration_minutes} min ·{' '}
@@ -437,7 +457,14 @@ export const Grade10CurriculumStagingPanel: React.FC<Grade10CurriculumStagingPan
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="font-bold text-sm leading-tight">{subject.name}</span>
+                  <span className="font-bold text-sm leading-tight flex flex-wrap items-center gap-1.5">
+                    {subject.name}
+                    {isGrade10PrioritySubject(subject.id) && (
+                      <span className="rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200 px-1.5 py-0.5 text-[9px] font-black uppercase">
+                        Priority
+                      </span>
+                    )}
+                  </span>
                   {!gradeMatched ? (
                     <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200 px-2 py-0.5 text-[10px] font-black uppercase">
                       <AlertTriangle className="w-3 h-3" /> Mismatch

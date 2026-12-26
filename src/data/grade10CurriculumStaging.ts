@@ -174,6 +174,25 @@ export interface Grade10StagingDataset {
 
 export const EXPECTED_MARINE_MISMATCH_ID = 'ke-cbe-g10-marine-and-fisheries-technology';
 
+export const GRADE10_TOP10_PRIORITY_IDS: readonly string[] = [
+  'ke-cbe-g10-core-mathematics',
+  'ke-cbe-g10-essential-mathematics',
+  'ke-cbe-g10-english',
+  'ke-cbe-g10-kiswahili',
+  'ke-cbe-g10-biology',
+  'ke-cbe-g10-chemistry',
+  'ke-cbe-g10-physics',
+  'ke-cbe-g10-agriculture',
+  'ke-cbe-g10-computer-studies',
+  'ke-cbe-g10-business-studies',
+] as const;
+
+const GRADE10_TOP10_PRIORITY_SET = new Set<string>(GRADE10_TOP10_PRIORITY_IDS);
+
+export function isGrade10PrioritySubject(subjectId: string): boolean {
+  return GRADE10_TOP10_PRIORITY_SET.has(subjectId);
+}
+
 export function validateGrade10StagingDataset(
   dataset: Grade10StagingDataset
 ): Grade10StagingDataset {
