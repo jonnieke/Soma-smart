@@ -405,25 +405,40 @@ export const grade10CurriculumService = {
     const { error: updateErr } = await supabase
       .from('curriculum_official_strands')
       .update(patch)
-      .eq('id', strandId);
+      .eq('id', strandId)
+      .eq('subject_id', subjectId);
 
     if (updateErr) throw new Error(updateErr.message);
 
     if (decision === 'approved' || decision === 'changes_requested') {
-      await supabase
+      // Only the reviewed strand's children may inherit this decision.
+      const { data: children, error: childReadError } = await supabase
         .from('curriculum_official_sub_strands')
-        .update({ review_status: decision, reviewer_id: actorId, reviewed_at: new Date().toISOString() })
-        .eq('strand_id', strandId);
-      await supabase
-        .from('curriculum_official_outcomes')
-        .update({
-          review_status: decision,
-          reviewer_id: actorId,
-          review_note: trimmedNote,
-          reviewed_at: new Date().toISOString(),
-        })
+        .select('id')
         .eq('subject_id', subjectId)
-        .in('review_status', ['draft', 'in_review']);
+        .eq('strand_id', strandId);
+      if (childReadError) throw new Error(childReadError.message);
+      const childIds = (children || []).map(child => child.id);
+      if (childIds.length) {
+        const { error: subReviewError } = await supabase
+          .from('curriculum_official_sub_strands')
+          .update({ review_status: decision, reviewer_id: actorId, reviewed_at: new Date().toISOString() })
+          .eq('subject_id', subjectId)
+          .in('id', childIds);
+        if (subReviewError) throw new Error(subReviewError.message);
+        const { error: outcomeReviewError } = await supabase
+          .from('curriculum_official_outcomes')
+          .update({
+            review_status: decision,
+            reviewer_id: actorId,
+            review_note: trimmedNote,
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('subject_id', subjectId)
+          .in('sub_strand_id', childIds)
+          .in('review_status', decision === 'approved' ? ['draft', 'in_review'] : ['draft', 'in_review', 'approved']);
+        if (outcomeReviewError) throw new Error(outcomeReviewError.message);
+      }
     }
 
     await supabase.from('curriculum_review_audit_log').insert({

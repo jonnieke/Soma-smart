@@ -1,0 +1,44 @@
+import React from 'react';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {SomaTeacherPilotPanel,snapshotFromDevelopment} from './SomaTeacherPilotPanel';
+import {emptyDevelopmentState,toggleChallenge} from './somaTeacherDevelopment';
+import type {PilotMembership} from '../../../supabase/functions/_shared/somaTeacherPilot';
+const api=vi.hoisted(()=>({memberships:vi.fn(),consent:vi.fn(),share:vi.fn(),withdraw:vi.fn()}));
+vi.mock('../../services/somaTeacherPilotService',()=>({somaTeacherPilotService:api}));
+const account='00000000-0000-4000-8000-000000000001';
+const cohortId='00000000-0000-4000-8000-000000000002';
+const base:PilotMembership={cohort_id:cohortId,status:'invited',consent_at:null,shared_at:null,snapshot:null,revision:0,cohort:{id:cohortId,title:'Pilot A',institution:'School A',status:'open',created_at:'2026-12-26T00:00:00Z'}};
+const active:PilotMembership={...base,status:'active',consent_at:'2026-12-26T00:00:00Z',revision:1};
+const state=toggleChallenge(emptyDevelopmentState('local-device-report-id'),'resources');
+afterEach(()=>{cleanup();vi.resetAllMocks();});
+describe('Teacher institutional participation',()=>{
+  it('never uploads automatically; requires consent then a separate explicit snapshot share',async()=>{
+    api.memberships.mockResolvedValueOnce({enabled:true,memberships:[base]}).mockResolvedValue({enabled:true,memberships:[active]});
+    api.consent.mockResolvedValue({ok:true});api.share.mockResolvedValue({ok:true});
+    render(<SomaTeacherPilotPanel account={account} state={state}/>);
+    expect(api.memberships).not.toHaveBeenCalled();expect(api.share).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Check my pilot invitations'}));
+    const join=await screen.findByRole('button',{name:'Join pilot'});
+    expect((join as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox',{name:'I understand and voluntarily agree to join this pilot.'}));
+    fireEvent.click(join);
+    await waitFor(()=>expect(api.consent).toHaveBeenCalledWith(account,cohortId,1));
+    const share=await screen.findByRole('button',{name:'Share this progress snapshot'});
+    await waitFor(()=>expect((share as HTMLButtonElement).disabled).toBe(false));
+    expect(api.share).not.toHaveBeenCalled();
+    fireEvent.click(share);
+    await waitFor(()=>expect(api.share).toHaveBeenCalledWith(account,cohortId,1,snapshotFromDevelopment(state)));
+    expect(snapshotFromDevelopment(state)).not.toHaveProperty('reportId');
+  });
+  it('allows withdrawal from a closed cohort even when collection is disabled',async()=>{
+    api.memberships.mockResolvedValueOnce({enabled:false,memberships:[{...active,cohort:{...active.cohort,status:'closed'}}]}).mockResolvedValue({enabled:false,memberships:[{...active,status:'withdrawn'}]});
+    api.withdraw.mockResolvedValue({ok:true});
+    render(<SomaTeacherPilotPanel account={account} state={state}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Check my pilot invitations'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Withdraw from pilot'}));
+    fireEvent.click(screen.getByRole('button',{name:'Confirm withdrawal'}));
+    await waitFor(()=>expect(api.withdraw).toHaveBeenCalledWith(account,cohortId));
+    expect(api.share).not.toHaveBeenCalled();
+  });
+});
