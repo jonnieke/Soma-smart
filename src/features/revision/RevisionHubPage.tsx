@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { BookOpen, Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Share2, X } from 'lucide-react';
+import {
+  BookOpen, Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Share2, X, CloudUpload, Download,
+  Star, Headphones, MessageSquare, Bot, Sparkles, Bookmark
+} from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -27,6 +30,15 @@ import {
   paperMarkingSchemeUrl,
   RevisionPaper,
 } from './hub/revisionHubModel';
+import { teacherMaterialService, TeacherMaterial } from '../teacher/TeacherMaterialUploadView';
+import { DocumentAkiliChatModal } from '../../components/DocumentAkiliChatModal';
+import { MaterialAIQuizModal } from '../../components/MaterialAIQuizModal';
+import { MaterialAIFlashcardsModal } from '../../components/MaterialAIFlashcardsModal';
+import { MaterialRatingModal } from '../../components/MaterialRatingModal';
+import { MaterialAudioPodcastModal } from '../../components/MaterialAudioPodcastModal';
+import { MaterialDoubtThreadModal } from '../../components/MaterialDoubtThreadModal';
+import { materialRatingService } from '../../services/materialRatingService';
+import { teacherCompensationService } from '../../services/teacherCompensationService';
 
 interface Props {
   onStartSession: (data: File | TeacherActivity, mode: RevisionMode) => void;
@@ -74,6 +86,307 @@ const isRevisionPaper = (resource: RevisionPaper): boolean => {
     Array.isArray(resource.structured_questions) ||
     ['PAST_PAPER', 'REVISION_PAPER', 'EXAM', 'EXAM_PAPER'].includes(type) ||
     /\b(mock|revision paper|assessment|exam paper|practice set)\b/.test(title)
+  );
+};
+
+// ─────────────────────────────────────────────────────────────────
+// Teacher Resources Section — shown in the student Revision Hub
+// ─────────────────────────────────────────────────────────────────
+const TYPE_LABELS: Record<string, { label: string; color: string }> = {
+  notes:          { label: 'Class Notes',     color: 'bg-blue-100 text-blue-700' },
+  exam_paper:     { label: 'Exam Paper',      color: 'bg-red-100 text-red-700' },
+  revision_notes: { label: 'Revision Notes',  color: 'bg-emerald-100 text-emerald-700' },
+  worksheet:      { label: 'Worksheet',       color: 'bg-amber-100 text-amber-700' },
+  marking_scheme: { label: 'Marking Scheme',  color: 'bg-purple-100 text-purple-700' },
+  other:          { label: 'Resource',        color: 'bg-slate-100 text-slate-700' },
+};
+
+const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentGrade: _studentGrade }) => {
+  const [materials, setMaterials] = useState<TeacherMaterial[]>([]);
+  const [activeFilter, setActiveFilter] = useState('All');
+  const [previewMat, setPreviewMat] = useState<TeacherMaterial | null>(null);
+  const [chatMat, setChatMat] = useState<TeacherMaterial | null>(null);
+  const [quizMat, setQuizMat] = useState<TeacherMaterial | null>(null);
+  const [flashcardMat, setFlashcardMat] = useState<TeacherMaterial | null>(null);
+  const [ratingMat, setRatingMat] = useState<TeacherMaterial | null>(null);
+  const [podcastMat, setPodcastMat] = useState<TeacherMaterial | null>(null);
+  const [doubtMat, setDoubtMat] = useState<TeacherMaterial | null>(null);
+
+  useEffect(() => {
+    setMaterials(teacherMaterialService.getPublic());
+  }, []);
+
+  if (materials.length === 0) return null;
+
+  const subjects = ['All', ...Array.from(new Set(materials.map(m => m.subject))).sort()];
+  const filtered = activeFilter === 'All' ? materials : materials.filter(m => m.subject === activeFilter);
+
+  const handleView = (mat: TeacherMaterial) => {
+    teacherMaterialService.incrementDownloads(mat.id);
+    teacherCompensationService.recordUsageEvent(mat.id, mat.teacherId, 'active_candidate', 'VIEW');
+    setMaterials(teacherMaterialService.getPublic());
+
+    const mimeType = mat.fileType || 'application/octet-stream';
+    const byteCharacters = atob(mat.fileData);
+    const bytes = new Uint8Array(byteCharacters.length);
+    for (let i = 0; i < byteCharacters.length; i++) bytes[i] = byteCharacters.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    if (mimeType === 'application/pdf') {
+      setPreviewMat(mat);
+      URL.revokeObjectURL(url);
+    } else {
+      teacherCompensationService.recordUsageEvent(mat.id, mat.teacherId, 'active_candidate', 'DOWNLOAD');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = mat.fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  return (
+    <section className="px-4 sm:px-6 py-6">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center">
+            <CloudUpload className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div>
+            <h2 className="text-sm font-black text-slate-900 dark:text-white">From Your Teachers</h2>
+            <p className="text-[11px] text-slate-500">{materials.length} resource{materials.length !== 1 ? 's' : ''} shared by educators · Practice with Akili AI</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Subject filter chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-4 no-scrollbar">
+        {subjects.map(sub => (
+          <button
+            key={sub}
+            onClick={() => setActiveFilter(sub)}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex-shrink-0 ${
+              activeFilter === sub
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 hover:text-indigo-700'
+            }`}
+          >
+            {sub}
+          </button>
+        ))}
+      </div>
+
+      {/* Materials grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filtered.map(mat => {
+          const typeInfo = TYPE_LABELS[mat.materialType] || TYPE_LABELS.other;
+          const ratingSummary = materialRatingService.getSummary(mat.id);
+
+          return (
+            <div
+              key={mat.id}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-800 transition-all group flex flex-col justify-between space-y-4"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${typeInfo.color}`}>
+                    {typeInfo.label}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setRatingMat(mat)}
+                      className="flex items-center gap-1 text-[11px] font-black text-amber-500 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-lg hover:bg-amber-100 transition-colors"
+                      title="Rate this material"
+                    >
+                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      <span>{ratingSummary.averageRating}</span>
+                      <span className="text-[9px] text-slate-400">({ratingSummary.totalRatings})</span>
+                    </button>
+                    <span className="text-[10px] text-slate-400 flex-shrink-0">{mat.grade}</span>
+                  </div>
+                </div>
+
+                <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-snug line-clamp-2 mb-1 group-hover:text-indigo-700 dark:group-hover:text-indigo-400 transition-colors">
+                  {mat.title}
+                </h3>
+
+                {mat.description && (
+                  <p className="text-[11px] text-slate-500 line-clamp-2 mb-2 leading-relaxed">{mat.description}</p>
+                )}
+
+                <div className="flex items-center gap-1.5 mb-3 flex-wrap">
+                  <span className="text-[10px] font-bold text-slate-500">{mat.subject}</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-[10px] text-slate-400">by {mat.teacherName}</span>
+                  {mat.downloads > 0 && (
+                    <>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-[10px] text-slate-400">{mat.downloads} view{mat.downloads !== 1 ? 's' : ''}</span>
+                    </>
+                  )}
+                </div>
+
+                {mat.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {mat.tags.slice(0, 3).map(tag => (
+                      <span key={tag} className="text-[9px] font-bold px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Interactive Revision Actions */}
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {/* AI Practice Tools Row */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    onClick={() => setChatMat(mat)}
+                    className="py-1.5 px-2 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-xl text-[10px] font-black transition-colors flex items-center justify-center gap-1"
+                    title="Ask Akili AI questions about this document"
+                  >
+                    <Bot className="w-3 h-3" /> Ask Akili
+                  </button>
+                  <button
+                    onClick={() => setQuizMat(mat)}
+                    className="py-1.5 px-2 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 rounded-xl text-[10px] font-black transition-colors flex items-center justify-center gap-1"
+                    title="Practice interactive quiz"
+                  >
+                    <Sparkles className="w-3 h-3" /> Quiz
+                  </button>
+                  <button
+                    onClick={() => setFlashcardMat(mat)}
+                    className="py-1.5 px-2 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 rounded-xl text-[10px] font-black transition-colors flex items-center justify-center gap-1"
+                    title="Study smart flashcards"
+                  >
+                    <Bookmark className="w-3 h-3" /> Cards
+                  </button>
+                </div>
+
+                {/* Audio Podcast & Doubts Row */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    onClick={() => setPodcastMat(mat)}
+                    className="py-1.5 px-2 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-bold transition-colors flex items-center justify-center gap-1"
+                    title="Listen to Darasa AI Voice Lesson"
+                  >
+                    <Headphones className="w-3 h-3 text-indigo-600" /> Audio Lesson
+                  </button>
+                  <button
+                    onClick={() => setDoubtMat(mat)}
+                    className="py-1.5 px-2 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-bold transition-colors flex items-center justify-center gap-1"
+                    title="Ask a doubt or discuss"
+                  >
+                    <MessageSquare className="w-3 h-3 text-indigo-600" /> Doubts
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => handleView(mat)}
+                  className="w-full py-2 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2"
+                >
+                  {mat.fileType === 'application/pdf' ? (
+                    <><BookOpen className="w-3.5 h-3.5" /> Read Full Document</>
+                  ) : (
+                    <><Download className="w-3.5 h-3.5" /> Download File</>
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modals */}
+      {chatMat && (
+        <DocumentAkiliChatModal
+          material={chatMat}
+          onClose={() => setChatMat(null)}
+        />
+      )}
+
+      {quizMat && (
+        <MaterialAIQuizModal
+          material={quizMat}
+          onClose={() => setQuizMat(null)}
+        />
+      )}
+
+      {flashcardMat && (
+        <MaterialAIFlashcardsModal
+          material={flashcardMat}
+          onClose={() => setFlashcardMat(null)}
+        />
+      )}
+
+      {ratingMat && (
+        <MaterialRatingModal
+          material={ratingMat}
+          onClose={() => {
+            setRatingMat(null);
+            setMaterials(teacherMaterialService.getPublic());
+          }}
+        />
+      )}
+
+      {podcastMat && (
+        <MaterialAudioPodcastModal
+          material={podcastMat}
+          onClose={() => setPodcastMat(null)}
+        />
+      )}
+
+      {doubtMat && (
+        <MaterialDoubtThreadModal
+          material={doubtMat}
+          onClose={() => setDoubtMat(null)}
+        />
+      )}
+
+      {/* PDF inline preview */}
+      {previewMat && (
+        <div className="fixed inset-0 z-[90] bg-slate-950/80 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col max-h-[90vh] overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600">Teacher Resource</p>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white truncate mt-0.5">{previewMat.title}</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    const bytes = atob(previewMat.fileData);
+                    const arr = new Uint8Array(bytes.length);
+                    for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+                    const blob = new Blob([arr], { type: previewMat.fileType });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = previewMat.fileName; a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-black text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download
+                </button>
+                <button onClick={() => setPreviewMat(null)}
+                  className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-2 bg-slate-50 dark:bg-slate-950">
+              <iframe
+                title={previewMat.title}
+                src={`data:application/pdf;base64,${previewMat.fileData}`}
+                className="w-full h-full min-h-[500px] rounded-xl border-0"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 };
 
@@ -543,6 +856,10 @@ export const RevisionHubPage: React.FC<Props> = ({
           onPractice={startQuickPractice}
           onTopic={() => chooseTopic()}
         />
+
+        {/* ── Teacher Resources Section ── */}
+        <TeacherResourcesSection studentGrade={studentProfile?.grade} />
+
         <div ref={libraryRef}>
           <RevisionPaperLibrary
             papers={filteredPapers}

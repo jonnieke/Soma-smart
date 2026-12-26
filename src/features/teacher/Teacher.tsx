@@ -24,6 +24,8 @@ import { GA_MEASUREMENT_ID } from '../../config/analytics';
 import { TutoringRequest } from '../../types';
 import { classroomService } from '../../services/classroomService';
 import { contentNotificationService } from '../../services/contentNotificationService';
+import { TeacherDoubtsInbox } from './TeacherDoubtsInbox';
+import { TeacherUsageCompensationDashboard } from './TeacherUsageCompensationDashboard';
 
 import { useNavigate, useLocation } from 'react-router-dom';
 import { PublishedExamShelf } from './PublishedExamShelf';
@@ -68,7 +70,7 @@ const processDarasaAudioFile: TeacherGeminiService['processDarasaRecording'] = a
     return processDarasaRecording(...args);
 };
 
-type TeacherActiveTab = 'DASHBOARD' | TeacherDashboardTab | 'EARNINGS' | 'HOME' | 'VOICE' | 'MARKETPLACE' | 'PROFILE' | 'REPORTS' | 'LESSON_POLISH' | 'BLACKBOARD' | 'CPD_HUB' | 'CLASSROOM_SIMULATOR';
+type TeacherActiveTab = 'DASHBOARD' | TeacherDashboardTab | 'EARNINGS' | 'DOUBTS' | 'HOME' | 'VOICE' | 'MARKETPLACE' | 'PROFILE' | 'REPORTS' | 'LESSON_POLISH' | 'BLACKBOARD' | 'CPD_HUB' | 'CLASSROOM_SIMULATOR';
 
 interface TeacherProps {
     onNavigate: (view: ViewState) => void;
@@ -1006,6 +1008,7 @@ export const TeacherDashboard: React.FC<TeacherProps> = ({ onNavigate, initialTa
         { tab: 'DASHBOARD', label: 'Home' },
         { tab: 'CREATION_HUB', label: 'Teach' },
         { tab: 'SYLLABUS_TRACKER', label: 'Track' },
+        { tab: 'DOUBTS', label: 'Doubts' },
         { tab: 'EARNINGS', label: 'Earn' },
     ] as const;
     const normalizedClassForSetup = String(selectedClass || '').trim().toLowerCase();
@@ -1025,6 +1028,7 @@ export const TeacherDashboard: React.FC<TeacherProps> = ({ onNavigate, initialTa
         if (tab === 'DASHBOARD') return activeTab === 'DASHBOARD';
         if (tab === 'CREATION_HUB') return creationTabs.includes(activeTab as any);
         if (tab === 'SYLLABUS_TRACKER') return activeTab === 'SYLLABUS_TRACKER';
+        if (tab === 'DOUBTS') return activeTab === 'DOUBTS';
         if (tab === 'EARNINGS') return activeTab === 'EARNINGS';
         return activeTab === tab;
     };
@@ -1135,6 +1139,10 @@ export const TeacherDashboard: React.FC<TeacherProps> = ({ onNavigate, initialTa
                                     }
                                     if (item.tab === 'SYLLABUS_TRACKER') {
                                         setActiveTab('SYLLABUS_TRACKER');
+                                        return;
+                                    }
+                                    if (item.tab === 'DOUBTS') {
+                                        setActiveTab('DOUBTS');
                                         return;
                                     }
                                     if (item.tab === 'EARNINGS') {
@@ -1791,9 +1799,17 @@ export const TeacherDashboard: React.FC<TeacherProps> = ({ onNavigate, initialTa
                                     )}
                                 </div>
                             </div>
+
+                            <TeacherUsageCompensationDashboard />
                         </motion.div>
                     )
                 }
+
+                {activeTab === 'DOUBTS' && (
+                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                        <TeacherDoubtsInbox />
+                    </motion.div>
+                )}
 
                 {/* Withdrawal Modal */}
                 {showWithdrawModal && (
