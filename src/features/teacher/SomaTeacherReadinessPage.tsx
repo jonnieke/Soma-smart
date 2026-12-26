@@ -3,6 +3,7 @@ import { ArrowRight, BookOpenCheck, CheckCircle2, ClipboardList, Download, Exter
 import { Link } from 'react-router-dom';
 import { grade10CurriculumStaging, type Grade10PathwayId, type Grade10SubjectRecord } from '../../data/grade10CurriculumStaging';
 import { READINESS_STEPS, createReadinessPlan, emptyReadinessDraft, type ReadinessDraft } from './somaTeacherReadiness';
+import { SomaTeacherAssistant } from './SomaTeacherAssistant';
 
 const pathways = grade10CurriculumStaging.pathways;
 const subjects = grade10CurriculumStaging.subjects;
@@ -109,6 +110,7 @@ export default function SomaTeacherReadinessPage() {
 
     {subject ? <>
       <SourceLinks subject={subject} />
+      <SomaTeacherAssistant key={subject.id} subjectId={subject.id} subjectName={subject.name} />
       <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_1fr]">
         <section className={panel} aria-labelledby="readiness-heading">
           <div className="flex items-center gap-3">
