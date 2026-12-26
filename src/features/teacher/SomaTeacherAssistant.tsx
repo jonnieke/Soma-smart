@@ -140,7 +140,7 @@ export function SomaTeacherAssistant({ subjectId, subjectName }: { subjectId: st
       <div><h3 className="font-bold text-slate-900">Teaching guidance</h3><p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">{result.answer.overview}</p></div>
       <div><h3 className="font-bold text-slate-900">Suggested next steps</h3><ul className="mt-1 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">{result.answer.actions.map((item, i) => <li key={i}>{item}</li>)}</ul></div>
       <div><h3 className="font-bold text-slate-900">Check before teaching</h3><ul className="mt-1 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">{result.answer.checks.map((item, i) => <li key={i}>{item}</li>)}</ul></div>
-      <p className="text-xs text-slate-500">This is AI-generated professional support, not official KICD guidance, an assessment, or a learner-ready resource. Confirm against the original design and your school's requirements.</p>
+      <p className="text-xs text-slate-500">This is AI-generated professional support, not official KICD guidance, an assessment, or a learner-ready resource. Confirm against the original design and the requirements of your school.</p>
     </article>}
   </section>;
 }
