@@ -156,6 +156,7 @@ export default function SomaTeacherReadinessPage() {
       <h2 id="tools-heading" className="text-lg font-bold text-slate-900">Continue in Soma AI</h2>
       <p className="mt-1 text-sm text-slate-600">Use your school-approved curriculum and existing verification controls before preparing or sharing learning materials.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Link to="/teacher/development" className={action + ' justify-between border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'}>Professional learning and readiness checks <ArrowRight className="h-4 w-4" /></Link>
         <Link to="/teacher/curriculum-review" className={action + ' justify-between border border-slate-200 text-slate-800 hover:bg-slate-50'}>Review curriculum mappings <ArrowRight className="h-4 w-4" /></Link>
         <Link to="/teacher/syllabus" className={action + ' justify-between border border-slate-200 text-slate-800 hover:bg-slate-50'}>Track syllabus coverage <ArrowRight className="h-4 w-4" /></Link>
       </div>
