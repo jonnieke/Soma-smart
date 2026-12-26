@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BookOpen, Loader2, CheckCircle, Database, Star, FileText } from 'lucide-react';
 import { extractTextFromURL, setContext, getContext, clearContext } from '../../../services/contextService';
+import { Grade10CurriculumStagingPanel } from '../../../components/Grade10CurriculumStagingPanel';
 import { supabase } from '../../../lib/supabase';
 
 export const CurriculumView: React.FC = () => {
@@ -139,6 +140,8 @@ export const CurriculumView: React.FC = () => {
                     )}
                 </div>
             </div>
+
+            <Grade10CurriculumStagingPanel mode="admin" />
         </div>
     );
 };

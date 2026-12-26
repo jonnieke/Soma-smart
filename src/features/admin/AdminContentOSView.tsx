@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Shield, Upload } from 'lucide-react';
 import { CurriculumSources } from '../../components/CurriculumSources';
 import { CurriculumReviewQueue } from '../../components/CurriculumReviewQueue';
+import { Grade10CurriculumStagingPanel } from '../../components/Grade10CurriculumStagingPanel';
 import { curriculumOSService } from '../../services/curriculumOSService';
 
 export const AdminContentOSView: React.FC = () => {
@@ -29,6 +30,7 @@ export const AdminContentOSView: React.FC = () => {
 
       <CurriculumSources />
       <CurriculumReviewQueue />
+      <Grade10CurriculumStagingPanel mode="admin" />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 shadow-sm">
           <h3 className="font-black text-slate-900 dark:text-white text-sm">Curriculum Registry</h3>

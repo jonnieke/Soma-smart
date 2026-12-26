@@ -17,6 +17,7 @@ import {
 import { curriculumOSService } from '../../services/curriculumOSService';
 import { CurriculumSources } from '../../components/CurriculumSources';
 import { CurriculumReviewQueue } from '../../components/CurriculumReviewQueue';
+import { Grade10CurriculumStagingPanel } from '../../components/Grade10CurriculumStagingPanel';
 import { resourceStudioService } from '../../services/resourceStudioService';
 import { teacherPlanningService } from '../../services/teacherPlanningService';
 import { schoolContentLibraryService } from '../../services/schoolContentLibraryService';
@@ -112,26 +113,32 @@ export const TeacherContentOSView: React.FC = () => {
               </div>
               <label className="block text-sm">Curriculum grade
                 <select className="ml-3 border rounded-lg p-2" value={selectedGrade} onChange={e => setSelectedGrade(e.target.value)}>
-                  <option>Grade 6</option><option>Grade 9</option>
+                  <option>Grade 6</option><option>Grade 9</option><option>Grade 10</option>
                 </select>
               </label>
-              <CurriculumSources grade={selectedGrade} />
-              <CurriculumReviewQueue />
-              {!nodes.length && <p className="text-sm text-slate-600">No mapped outcomes for {selectedGrade} {selectedSubject} yet. Use the official document above while the mapping is reviewed.</p>}
-              <div className="space-y-3">
-                {nodes.map((n) => (
-                  <div key={n.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
-                        {n.type.replace('_', ' ')} · {n.code}
-                      </span>
-                      <span className="text-[11px] text-slate-400">Status: {n.status}</span>
-                    </div>
-                    <h4 className="font-bold text-sm text-slate-900 dark:text-white">{n.title}</h4>
-                    {n.description && <p className="text-xs text-slate-500">{n.description}</p>}
+              {selectedGrade === 'Grade 10' ? (
+                <Grade10CurriculumStagingPanel mode="teacher" />
+              ) : (
+                <>
+                  <CurriculumSources grade={selectedGrade} />
+                  <CurriculumReviewQueue />
+                  {!nodes.length && <p className="text-sm text-slate-600">No mapped outcomes for {selectedGrade} {selectedSubject} yet. Use the official document above while the mapping is reviewed.</p>}
+                  <div className="space-y-3">
+                    {nodes.map((n) => (
+                      <div key={n.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                            {n.type.replace('_', ' ')} · {n.code}
+                          </span>
+                          <span className="text-[11px] text-slate-400">Status: {n.status}</span>
+                        </div>
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-white">{n.title}</h4>
+                        {n.description && <p className="text-xs text-slate-500">{n.description}</p>}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
             </div>
           )}
 
