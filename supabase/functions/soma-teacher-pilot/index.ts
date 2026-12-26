@@ -59,10 +59,12 @@ Deno.serve(async req => {
     if (action === 'admin-list') {
       const {data,error} = await db.from('soma_teacher_pilot_cohorts').select(cohortFields).order('created_at',{ascending:false}).limit(101);
       if(error) throw error;
-      if(data.length>100) return fail('More than 100 cohorts; archive closed cohorts before using this dashboard.',409);
-      return response({enabled,cohorts:data});
+      return response({enabled,cohorts:data.slice(0,100),hasMore:data.length>100});
     }
     if (action === 'create') {
+      const { count, error: countError } = await db.from('soma_teacher_pilot_cohorts').select('id',{count:'exact',head:true});
+      if(countError) throw countError;
+      if(count===null || count>=100) return fail('Pilot cohort capacity reached. Purge closed cohorts after the agreed retention period.',409);
       const title=cleanLabel(body.title,100),institution=cleanLabel(body.institution,120);
       if(!title || !institution) return fail('Enter a cohort title and institution name.');
       const {data,error} = await db.from('soma_teacher_pilot_cohorts').insert({title,institution}).select(cohortFields).single();
