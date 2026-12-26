@@ -130,7 +130,8 @@ export function parsePilotReport(value: unknown): PilotReport | null {
       (completed.length > 0 && r.baselineCorrect === null) ||
       (r.followUpCorrect !== null && (r.baselineCorrect === null || completed.length !== MODULE_COUNT))) return null;
   return { version: DEVELOPMENT_VERSION, reportId: r.reportId, revision: r.revision,
-    baselineCorrect: r.baselineCorrect, followUpCorrect: r.followUpCorrect,
+    baselineCorrect: isScore(r.baselineCorrect) ? r.baselineCorrect : null,
+    followUpCorrect: isScore(r.followUpCorrect) ? r.followUpCorrect : null,
     completedModules: completed, challenges };
 }
 export function mergePilotReports(existing: readonly PilotReport[], incoming: readonly PilotReport[]): PilotReport[] {
