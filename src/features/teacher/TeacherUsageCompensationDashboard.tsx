@@ -223,7 +223,7 @@ export const TeacherUsageCompensationDashboard: React.FC = () => {
             )}
             {!launchFeatures.sellerWithdrawalsEnabled && (
               <p className="text-[10px] text-slate-400 text-center mt-1">
-                Your earnings are accruing. Disbursements launch in Q1 2027 — we'll notify you.
+                Your earnings are accruing. Disbursements launch in Q1 2027 — we&apos;ll notify you.
               </p>
             )}
           </div>

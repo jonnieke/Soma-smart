@@ -48,7 +48,6 @@ export const TeacherDoubtsInbox: React.FC = () => {
   useEffect(() => {
     loadLocalDoubts();
     void refreshDoubts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTeacherId]);
 
   const counts = useMemo(() => {
