@@ -53,6 +53,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, activeTab, o
         { id: 'CREATOR_MATERIALS', label: 'Creator Materials', icon: <Store className="w-5 h-5" /> },
         { id: 'FINANCE', label: 'Financials', icon: <CreditCard className="w-5 h-5" /> },
         { id: 'KNOWLEDGE', label: 'CBE Knowledge Base', icon: <BookOpen className="w-5 h-5 text-indigo-400" /> },
+        { id: 'SOMA_TEACHER_PILOT', label: 'Soma Teacher Pilot', icon: <ClipboardCheck className="w-5 h-5 text-emerald-400" /> },
         { id: 'CURRICULUM', label: 'Curriculum & AI', icon: <BookOpen className="w-5 h-5" /> },
         { id: 'ANALYTICS', label: 'Analytics', icon: <BarChart3 className="w-5 h-5" /> },
         { id: 'STRATEGY_LAB', label: 'AI Strategy Lab', icon: <Brain className="w-5 h-5 text-purple-400" /> },
@@ -84,7 +85,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, activeTab, o
                         <button
                             key={item.id}
                             onClick={() => {
-                                if (item.id === 'KNOWLEDGE') {
+                                if (item.id === 'SOMA_TEACHER_PILOT') {
+                                    navigate('/admin/soma-teacher-pilot');
+                                } else if (item.id === 'KNOWLEDGE') {
                                     navigate('/admin/knowledge');
                                 } else {
                                     onTabChange(item.id);
@@ -160,7 +163,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children, activeTab, o
                                     <button
                                         key={item.id}
                                         onClick={() => {
-                                            if (item.id === 'KNOWLEDGE') {
+                                            if (item.id === 'SOMA_TEACHER_PILOT') {
+                                    navigate('/admin/soma-teacher-pilot');
+                                } else if (item.id === 'KNOWLEDGE') {
                                                 navigate('/admin/knowledge');
                                             } else {
                                                 onTabChange(item.id);
