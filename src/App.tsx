@@ -97,6 +97,7 @@ const AdminEducationIntelligenceView = React.lazy(() => safeImport(() => import(
 const TeacherContentOSView = React.lazy(() => safeImport(() => import('./features/teacher/TeacherContentOSView').then(module => ({ default: module.TeacherContentOSView }))));
 const CurriculumReviewPage = React.lazy(() => safeImport(() => import('./features/teacher/CurriculumReviewPage')));
 const SomaTeacherReadinessPage = React.lazy(() => safeImport(() => import('./features/teacher/SomaTeacherReadinessPage')));
+const SomaTeacherDevelopmentPage = React.lazy(() => safeImport(() => import('./features/teacher/SomaTeacherDevelopmentPage')));
 const SchoolContentLibraryView = React.lazy(() => safeImport(() => import('./features/school/SchoolContentLibraryView').then(module => ({ default: module.SchoolContentLibraryView }))));
 const PublisherPortalView = React.lazy(() => safeImport(() => import('./features/publisher/PublisherPortalView').then(module => ({ default: module.PublisherPortalView }))));
 const AdminContentOSView = React.lazy(() => safeImport(() => import('./features/admin/AdminContentOSView').then(module => ({ default: module.AdminContentOSView }))));
@@ -487,6 +488,7 @@ const App: React.FC = () => {
                             {/* Phase 7 — Teacher Content OS Routes */}
                             <Route path="/teacher/curriculum-review" element={<CurriculumReviewPage />} />
                             <Route path="/teacher/grade10-readiness" element={<SomaTeacherReadinessPage />} />
+                            <Route path="/teacher/development" element={<SomaTeacherDevelopmentPage />} />
                             <Route path="/teacher/content" element={launchFeatures.contentOSEnabled ? <TeacherContentOSView /> : <Navigate to="/teacher" replace />} />
                             <Route path="/teacher/content/*" element={launchFeatures.contentOSEnabled ? <TeacherContentOSView /> : <Navigate to="/teacher" replace />} />
 
