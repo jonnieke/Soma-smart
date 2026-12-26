@@ -93,6 +93,11 @@ export interface TeacherNote {
   structuredNotes: string;
   simplifiedNotes: string;
   date: string;
+  sourceGrounding?: {
+    usable: boolean;
+    summary: string;
+    evidence: string[];
+  };
 }
 
 export interface LearnerActivity {

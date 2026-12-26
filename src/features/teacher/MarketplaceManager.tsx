@@ -40,6 +40,11 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
     // Selected material for preview/modal
     const [previewMaterial, setPreviewMaterial] = useState<MaterialListing | null>(null);
     const [purchasingId, setPurchasingId] = useState<string | null>(null);
+    const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+
+    const showNotice = (type: 'success' | 'error' | 'info', text: string) => {
+        setNotice({ type, text });
+    };
 
     // Peer Review Form State
     const [reviewerName, setReviewerName] = useState(teacherProfile?.name || '');
@@ -51,7 +56,6 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
 
     // Filter listings for Browse and My Store
     const ownListings = marketplaceMaterials.filter(m => m.teacherId === teacherProfile?.id);
-    const peerListings = marketplaceMaterials.filter(m => m.teacherId !== teacherProfile?.id);
 
     // Unique subjects and grades in the marketplace for filtering
     const subjects = ['ALL', ...Array.from(new Set(marketplaceMaterials.map(m => m.subject)))];
@@ -76,7 +80,7 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
     // --- Handlers ---
     const handlePurchase = async (id: string, price: number) => {
         if (!userId || !teacherProfile) {
-            alert('Please log in to purchase materials.');
+            showNotice('error', 'Please log in to purchase materials.');
             return;
         }
         setPurchasingId(id);
@@ -96,22 +100,40 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
             if (result?.redirect_url) {
                 window.location.href = result.redirect_url;
             } else {
-                alert('Could not initiate payment. Please try again.');
+                showNotice('error', 'Could not initiate payment. Please try again.');
             }
         } catch (err: any) {
-            alert(err?.message || 'Payment initiation failed. Please try again.');
+            showNotice('error', err?.message || 'Payment initiation failed. Please try again.');
         } finally {
             setPurchasingId(null);
         }
     };
 
-    const handleDownloadMock = (title: string) => {
-        alert(`Mock downloading: ${title}. Your file is downloading to local storage.`);
+    const handleDownload = (material: MaterialListing) => {
+        const url = String(material.fileUrl || '').trim();
+        const isSafeUrl = /^(https?:|blob:|data:)/i.test(url);
+        if (!url || !isSafeUrl) {
+            showNotice('error', 'No downloadable file is attached to this resource yet.');
+            return;
+        }
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${material.title.replace(/[^a-z0-9-_]+/gi, '_').slice(0, 60)}`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showNotice('success', `Started download for "${material.title}".`);
     };
 
     const handleAddReview = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!previewMaterial) return;
+        if (!submitPeerReview) {
+            showNotice('error', 'Peer review submission is currently unavailable.');
+            return;
+        }
 
         const avgRating = parseFloat(((scoreAccuracy + scoreReadability + scoreEngagement) / 3).toFixed(1));
         const res = await submitPeerReview(
@@ -124,8 +146,9 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
             reviewComment
         );
 
-        if (res.success) {
+        if (res?.success) {
             setReviewSuccessMsg("Review submitted successfully! Thank you for supporting peer teachers.");
+            showNotice('success', 'Review submitted successfully.');
             setReviewComment('');
             setScoreAccuracy(5);
             setScoreReadability(5);
@@ -139,25 +162,56 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
 
             setTimeout(() => setReviewSuccessMsg(''), 4000);
         } else {
-            alert(res.message);
+            showNotice('error', res?.message || 'Could not submit review. Please try again.');
         }
     };
 
     const handleHODApproval = async (id: string, status: 'APPROVED' | 'REJECTED') => {
-        const action = status === 'APPROVED' ? 'approve' : 'reject';
-        if (window.confirm(`Do you want to ${action} this scheme/plan for school use?`)) {
-            const reviewer = teacherProfile?.name || "HOD Reviewer";
-            const res = await updateMaterialApproval(id, status, reviewer);
-            if (res.success) {
-                alert(res.message);
-            } else {
-                alert(res.message);
-            }
+        if (!updateMaterialApproval) {
+            showNotice('error', 'Approval workflow is currently unavailable.');
+            return;
+        }
+        const reviewer = teacherProfile?.name || "HOD Reviewer";
+        const res = await updateMaterialApproval(id, status, reviewer);
+        if (res?.success) {
+            showNotice('success', res.message || `Material ${status.toLowerCase()} successfully.`);
+        } else {
+            showNotice('error', res?.message || 'Could not update approval status.');
         }
     };
 
     return (
         <div className="space-y-8 relative">
+            {notice && (
+                <div
+                    role="status"
+                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-bold ${
+                        notice.type === 'success'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                            : notice.type === 'error'
+                            ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200'
+                            : 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200'
+                    }`}
+                >
+                    <div className="flex items-center gap-2">
+                        {notice.type === 'success' ? (
+                            <CheckCircle className="w-4 h-4 shrink-0" />
+                        ) : (
+                            <AlertCircle className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>{notice.text}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setNotice(null)}
+                        aria-label="Dismiss notice"
+                        className="p-1 rounded-lg hover:bg-black/5"
+                    >
+                        <X className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            )}
+
             {/* Header & Stats Banner */}
             <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 rounded-[2.5rem] p-8 md:p-12 relative overflow-hidden shadow-2xl text-white border border-slate-800">
                 <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-[100px] pointer-events-none"></div>
@@ -329,7 +383,7 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
                                                 </div>
                                             </div>
 
-                                            <h3 className="font-black text-lg text-slate-800 dark:text-white mb-2 leading-tight group-hover:indigo-600 transition-colors line-clamp-2">
+                                            <h3 className="font-black text-lg text-slate-800 dark:text-white mb-2 leading-tight group-hover:text-indigo-600 transition-colors line-clamp-2">
                                                 {listing.title}
                                             </h3>
                                             <p className="text-xs text-slate-400 font-bold mb-3">
@@ -591,7 +645,7 @@ export const MarketplaceManager: React.FC<MarketplaceManagerProps> = ({
                                         <div className="flex justify-end gap-3">
                                             {canDownload ? (
                                                 <button
-                                                    onClick={() => handleDownloadMock(previewMaterial.title)}
+                                                    onClick={() => handleDownload(previewMaterial)}
                                                     className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase tracking-widest py-4 px-6 rounded-2xl shadow-xl shadow-indigo-100 dark:shadow-none flex items-center justify-center gap-2"
                                                 >
                                                     <Download className="w-4.5 h-4.5" /> Download Scheme/Plan

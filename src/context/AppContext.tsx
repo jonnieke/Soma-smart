@@ -3091,8 +3091,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const hasSession = await hasAuthenticatedSupabaseSession();
       if (!hasSession) {
-        const fallbackMaterials = MOCK_PEER_MATERIALS.filter(m => getEducationLevelFromGrade(m.grade) === educationLevel);
-        setMarketplaceMaterials(fallbackMaterials);
+        setMarketplaceMaterials([]);
         return;
       }
 
@@ -3125,23 +3124,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           reviews: m.reviews || []
         }));
 
-        // Filter mock peer materials that match current educationLevel
-        const filteredMockPeer = MOCK_PEER_MATERIALS.filter(m => getEducationLevelFromGrade(m.grade) === educationLevel);
-
-        // Combine DB materials and Mock Peer materials, ensuring no duplicate IDs
-        const combined = [...mappedList];
-        filteredMockPeer.forEach(mock => {
-          if (!combined.some(c => c.id === mock.id)) {
-            combined.push(mock);
-          }
-        });
-
-        setMarketplaceMaterials(combined);
+        setMarketplaceMaterials(mappedList);
       }
     } catch (_) {
-      const fallbackMaterials = MOCK_PEER_MATERIALS.filter(m => getEducationLevelFromGrade(m.grade) === educationLevel);
       markOptionalDataUnavailable('marketplace_materials');
-      setMarketplaceMaterials(fallbackMaterials);
+      setMarketplaceMaterials([]);
     }
   };
 
@@ -3196,7 +3183,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           .eq('id', materialId);
         
         if (error) {
-          console.warn("DB review update failed, fell back to local state:", error);
+          console.warn("DB review update failed:", error);
+          setMarketplaceMaterials(prev => prev.map(m => m.id === materialId ? material : m));
+          return { success: false, message: "Could not save review to server. Please try again." };
         }
       }
 
@@ -3239,7 +3228,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           .eq('id', materialId);
         
         if (error) {
-          console.warn("DB approval update failed, fell back to local state:", error);
+          console.warn("DB approval update failed:", error);
+          setMarketplaceMaterials(prev => prev.map(m => m.id === materialId ? material : m));
+          return { success: false, message: "Could not save approval status to server. Please try again." };
         }
       }
 
