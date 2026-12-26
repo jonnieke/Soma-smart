@@ -21,7 +21,7 @@ describe('Soma Teacher development workspace', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit readiness check' }));
     expect(screen.getByText('6 of 6 recommended responses')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Follow-up', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^Follow-up$/ }));
     expect(screen.getByText('Complete the baseline and pass all six module checks to unlock the follow-up.', { exact: false })).toBeTruthy();
   });
   it('restores device-scoped challenge selections without merging separate accounts', () => {
