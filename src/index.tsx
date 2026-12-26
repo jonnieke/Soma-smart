@@ -3,7 +3,10 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter as Router } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import App from './App';
+import { initGlobalErrorMonitoring } from './services/errorMonitorService';
 import './index.css';
+
+initGlobalErrorMonitoring();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

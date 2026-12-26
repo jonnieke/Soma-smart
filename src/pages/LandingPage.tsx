@@ -832,8 +832,8 @@ Question/Topic: ${activeQuestion || 'Solve and explain the attached homework que
                 onSomaGuide={() => navigate('/guide')}
                 onRevision={() => navigate('/revision')}
                 onContact={() => navigate('/contact')}
-                onPrivacy={() => setShowPrivacy(true)}
-                onTerms={() => setShowTerms(true)}
+                onPrivacy={() => navigate('/privacy')}
+                onTerms={() => navigate('/terms')}
                 onStartPaper={handleStartPaperFromHome}
                 onPreviewPaper={handlePreviewPaperFromHome}
                 onPreviewMarkingScheme={handlePreviewMarkingSchemeFromHome}

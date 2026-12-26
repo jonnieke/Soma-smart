@@ -61,6 +61,8 @@ const BlogPost = React.lazy(() => safeImport(() => import('./pages/Blog/BlogPost
 const ContactUsPage = React.lazy(() => safeImport(() => import('./pages/ContactUsPage').then(module => ({ default: module.ContactUsPage }))));
 const NotFoundPage = React.lazy(() => safeImport(() => import('./pages/NotFoundPage').then(module => ({ default: module.NotFoundPage }))));
 const CurriculumSeoPage = React.lazy(() => safeImport(() => import('./pages/CurriculumSeoPage').then(module => ({ default: module.CurriculumSeoPage }))));
+const PrivacyPolicyPage = React.lazy(() => safeImport(() => import('./pages/PrivacyPolicyPage').then(module => ({ default: module.PrivacyPolicyPage }))));
+const TermsOfServicePage = React.lazy(() => safeImport(() => import('./pages/TermsOfServicePage').then(module => ({ default: module.TermsOfServicePage }))));
 const AskSomo = React.lazy(() => safeImport(() => import('./components/AskSomo').then(module => ({ default: module.AskSomo }))));
 
 // Phase 4 — Marketplace & District
@@ -638,6 +640,10 @@ const App: React.FC = () => {
                             <Route path="/blog/:slug" element={<BlogPost />} />
                             <Route path="/contact" element={<ContactUsPage />} />
                             <Route path="/contact-us" element={<ContactUsPage />} />
+                            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+                            <Route path="/terms" element={<TermsOfServicePage />} />
+                            <Route path="/terms-of-service" element={<TermsOfServicePage />} />
                             <Route path="/ai-tutor-kenya" element={<CurriculumSeoPage guideKey="/ai-tutor-kenya" />} />
                             <Route path="/kcse-past-papers" element={<CurriculumSeoPage guideKey="/kcse-past-papers" />} />
                             <Route path="/kpsea-past-papers" element={<CurriculumSeoPage guideKey="/kpsea-past-papers" />} />

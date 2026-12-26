@@ -1,4 +1,5 @@
 import { StudyNote } from '../types';
+import { SUPPORT_WHATSAPP_PHONE } from '../config/supportConfig';
 
 const WHATSAPP_MESSAGE_LIMIT = 1800;
 const SOMO_LEARNER_URL = 'https://somaai.co.ke/learner';
@@ -253,7 +254,7 @@ export const buildDirectWhatsAppBotUrl = (
   question: string,
   grade?: string,
   subject?: string,
-  targetPhone = '254722763760'
+  targetPhone = SUPPORT_WHATSAPP_PHONE
 ) => {
   const message = formatHomeworkQuestionForWhatsApp(question, grade, subject);
   return buildWhatsAppUrl(message, targetPhone);

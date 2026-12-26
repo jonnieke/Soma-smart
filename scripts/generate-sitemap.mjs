@@ -38,6 +38,8 @@ const STATIC_URLS = [
   { loc: 'https://www.somaai.co.ke/parent', changefreq: 'weekly', priority: '0.7' },
   { loc: 'https://www.somaai.co.ke/blog', changefreq: 'weekly', priority: '0.7' },
   { loc: 'https://www.somaai.co.ke/contact', changefreq: 'monthly', priority: '0.6' },
+  { loc: 'https://www.somaai.co.ke/privacy', changefreq: 'yearly', priority: '0.5' },
+  { loc: 'https://www.somaai.co.ke/terms', changefreq: 'yearly', priority: '0.5' },
   { loc: 'https://www.somaai.co.ke/ai-tutor-kenya', changefreq: 'weekly', priority: '0.8' },
   { loc: 'https://www.somaai.co.ke/kcse-past-papers', changefreq: 'weekly', priority: '0.9' },
   { loc: 'https://www.somaai.co.ke/kpsea-past-papers', changefreq: 'weekly', priority: '0.9' },

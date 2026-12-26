@@ -8,6 +8,10 @@ import { useApp } from '../context/AppContext';
 import { pesapalService } from '../services/pesapalService';
 import { getPaymentReceipt, type PaymentRecord } from '../services/transactionAccessService';
 import { PurchaseThankYou, purchaseNextStep } from '../components/PurchaseThankYou';
+import { SUPPORT_WHATSAPP_PHONE } from '../config/supportConfig';
+
+const MAX_AUTO_VERIFY_ATTEMPTS = 6;
+const AUTO_VERIFY_INTERVAL_MS = 5000;
 
 type PaymentStatusResponse = {
     payment_status_description?: string;
@@ -31,9 +35,39 @@ export const PricingPage: React.FC = () => {
     const [searchParams] = useSearchParams();
     const { isPro, role, subscriptionPlan, refreshProfile } = useApp();
     const [verifying, setVerifying] = React.useState(false);
+    const [verifyAttempt, setVerifyAttempt] = React.useState(0);
     const [verifyError, setVerifyError] = React.useState('');
     const [verifySuccess, setVerifySuccess] = React.useState(false);
     const [receipt, setReceipt] = React.useState<PaymentRecord | null>(null);
+    const retryTimerRef = React.useRef<number | null>(null);
+    const mountedRef = React.useRef(true);
+
+    React.useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            if (retryTimerRef.current !== null) {
+                window.clearTimeout(retryTimerRef.current);
+            }
+        };
+    }, []);
+
+    const source = searchParams.get('source');
+    const waPhone = searchParams.get('phone');
+    const isFromWhatsApp = source === 'whatsapp';
+
+    React.useEffect(() => {
+        if (isFromWhatsApp && waPhone) {
+            const digits = waPhone.replace(/\D/g, '');
+            if (digits.length >= 9 && digits.length <= 15) {
+                try {
+                    sessionStorage.setItem('soma_whatsapp_checkout_phone', digits);
+                } catch {
+                    // ignore restricted WebView storage errors
+                }
+            }
+        }
+    }, [isFromWhatsApp, waPhone]);
 
     const status = searchParams.get('status');
     const ref = searchParams.get('ref');
@@ -42,8 +76,13 @@ export const PricingPage: React.FC = () => {
         searchParams.get('orderTrackingId') ||
         searchParams.get('order_tracking_id');
 
-    const handleVerification = React.useCallback(async (reference: string) => {
+    const handleVerification = React.useCallback(async (reference: string, attempt = 1) => {
+        if (retryTimerRef.current !== null) {
+            window.clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+        }
         setVerifying(true);
+        setVerifyAttempt(attempt);
         setVerifySuccess(false);
         setVerifyError('');
         localStorage.setItem('soma_pending_payment_ref', reference);
@@ -55,12 +94,26 @@ export const PricingPage: React.FC = () => {
             });
 
             if (!isCompletedPayment(statusData)) {
-                setVerifyError('We could not confirm this payment yet. If M-Pesa completed, wait a moment and try again.');
+                if (attempt < MAX_AUTO_VERIFY_ATTEMPTS && mountedRef.current) {
+                    retryTimerRef.current = window.setTimeout(() => {
+                        void handleVerification(reference, attempt + 1);
+                    }, AUTO_VERIFY_INTERVAL_MS);
+                    return;
+                }
+                setVerifying(false);
+                setVerifyError('We could not confirm this payment yet. If M-Pesa completed, wait a moment and try again — do not pay twice.');
                 return;
             }
 
             const verifiedReceipt = await getPaymentReceipt(reference);
             if (!verifiedReceipt || verifiedReceipt.status !== 'SUCCESS') {
+                if (attempt < MAX_AUTO_VERIFY_ATTEMPTS && mountedRef.current) {
+                    retryTimerRef.current = window.setTimeout(() => {
+                        void handleVerification(reference, attempt + 1);
+                    }, AUTO_VERIFY_INTERVAL_MS);
+                    return;
+                }
+                setVerifying(false);
                 setVerifyError('Payment confirmation is still being prepared. Please retry; do not pay again.');
                 return;
             }
@@ -71,13 +124,13 @@ export const PricingPage: React.FC = () => {
             // Pesapal Edge Function after it verifies the payment with Pesapal.
 
             await refreshProfile();
+            setVerifying(false);
             setVerifySuccess(true);
 
         } catch (err) {
             console.error("Verification sync failed:", err);
-            setVerifyError('Payment verification failed. Please try again or contact support if your account was charged.');
-        } finally {
             setVerifying(false);
+            setVerifyError('Payment verification failed. Please try again or contact support if your account was charged.');
         }
     }, [orderTrackingId, refreshProfile, role]);
 
@@ -122,7 +175,9 @@ export const PricingPage: React.FC = () => {
                             <>
                                 <Loader2 className="w-16 h-16 text-indigo-600 animate-spin mx-auto mb-6" />
                                 <h2 className="text-2xl font-black text-slate-900 mb-2">Verifying Payment</h2>
-                                <p className="text-slate-500 font-medium">Checking with Pesapal Secure Gateway...</p>
+                                <p className="text-slate-500 font-medium">
+                                    Confirming M-Pesa / Pesapal payment (attempt {verifyAttempt || 1} of {MAX_AUTO_VERIFY_ATTEMPTS})… Please do not pay again.
+                                </p>
                             </>
                         )}
                         {verifySuccess && (
@@ -155,7 +210,7 @@ export const PricingPage: React.FC = () => {
                                     View Pricing Plans
                                 </Button>
                                 <a
-                                    href={`https://wa.me/254722763760?text=${encodeURIComponent(`Hi Soma AI Support, I need assistance with payment verification. Reference: ${pendingRef || 'N/A'}`)}`}
+                                    href={`https://wa.me/${SUPPORT_WHATSAPP_PHONE}?text=${encodeURIComponent(`Hi Soma AI Support, I need assistance with payment verification. Reference: ${pendingRef || 'N/A'}`)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="w-full mt-2 inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl py-3 text-sm transition-all shadow-sm"
@@ -177,6 +232,13 @@ export const PricingPage: React.FC = () => {
                     <ArrowLeft className="w-4 h-4" /> Back to Home
                 </Button>
             </div>
+
+            {isFromWhatsApp && (
+                <div className="bg-emerald-600 text-white px-4 py-3 text-center text-sm font-bold flex items-center justify-center gap-2 pt-16 sm:pt-4">
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>Welcome from WhatsApp — unlock 40 daily questions + past papers via M-Pesa (Pesapal) from KES 20.</span>
+                </div>
+            )}
 
             <PricingComponent
                 currentTier={subscriptionPlan}

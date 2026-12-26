@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { User, CheckCircle, X, GraduationCap, BookOpen, School, ChevronRight, Copy, MessageCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { EducationLevel } from '../types';
+import { Link } from 'react-router-dom';
 import confetti from 'canvas-confetti';
 
 interface RegistrationModalProps {
@@ -23,6 +24,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({ isOpen, on
     const [parentPhone, setParentPhone] = useState("");
     const [educationLevel, setEducationLevel] = useState<EducationLevel | ''>('');
     const [institutionName, setInstitutionName] = useState("");
+    const [parentConsentChecked, setParentConsentChecked] = useState(false);
 
     // School State
     const [schoolName, setSchoolName] = useState("");
@@ -102,6 +104,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({ isOpen, on
             setParentPhone("");
             setEducationLevel('');
             setInstitutionName("");
+            setParentConsentChecked(false);
             setSchoolName("");
             setSchoolEmail("");
             setSchoolPassword("");
@@ -212,6 +215,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({ isOpen, on
             }
             if (!parentPhone.trim()) {
                 setErrorMessage("Please enter a Parent/Guardian Phone Number.");
+                setLoading(false);
+                return;
+            }
+            if ((educationLevel === EducationLevel.JUNIOR || educationLevel === EducationLevel.SENIOR) && !parentConsentChecked) {
+                setErrorMessage("Please confirm parent or guardian consent under Kenya's Data Protection Act before registering.");
                 setLoading(false);
                 return;
             }
@@ -549,6 +557,30 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({ isOpen, on
                                                 />
                                                 <p className="text-[10px] text-slate-400 mt-1 ml-1">Used by parent to monitor your progress</p>
                                             </div>
+
+                                            <label className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-700 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={parentConsentChecked}
+                                                    onChange={(e) => setParentConsentChecked(e.target.checked)}
+                                                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                                                />
+                                                <span className="leading-relaxed">
+                                                    {educationLevel === EducationLevel.CAMPUS ? (
+                                                        <>I agree to the{' '}</>
+                                                    ) : (
+                                                        <>I confirm that a parent or guardian consents to creating this Soma AI account under the{' '}</>
+                                                    )}
+                                                    <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-bold text-indigo-700 underline">
+                                                        Privacy Policy
+                                                    </Link>{' '}
+                                                    and{' '}
+                                                    <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-bold text-indigo-700 underline">
+                                                        Terms of Service
+                                                    </Link>{' '}
+                                                    (Kenya Data Protection Act, 2019).
+                                                </span>
+                                            </label>
                                         </div>
                                     </>
                                 ) : role === 'SCHOOL' ? (

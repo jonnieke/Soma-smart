@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { reportClientError } from '../services/errorMonitorService';
 
 // Matches the key defined in Learner.tsx safeImport
 const CHUNK_RELOAD_KEY = 'soma_chunk_reload_count';
@@ -35,6 +36,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
     componentDidCatch(error: Error, errorInfo: ErrorInfo) {
         console.error('[ErrorBoundary] Caught:', error, errorInfo);
+        reportClientError(error, {
+            source: 'ErrorBoundary',
+            componentStack: errorInfo?.componentStack || undefined,
+        });
 
         const msg = error ? error.message || '' : '';
         const isRecoverableStaleBundleError =
