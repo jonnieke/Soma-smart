@@ -59,6 +59,7 @@ export function CoordinatorWorkspace({account}:{account:string}) {
   const [overview,setOverview]=useState<PilotOverview|null>(null);
   const [enabled,setEnabled]=useState(false);
   const [loaded,setLoaded]=useState(false);
+  const [hasMore,setHasMore]=useState(false);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -68,7 +69,7 @@ export function CoordinatorWorkspace({account}:{account:string}) {
   const [confirm,setConfirm]=useState<{action:'close'|'purge'|'revoke';teacherId?:string}|null>(null);
   useEffect(()=>{if(confirm)document.getElementById('pilot-action-confirmation')?.scrollIntoView?.({block:'center',behavior:'smooth'});},[confirm]);
   async function list() {
-    const result=await api.list(account);setCohorts(result.cohorts);setEnabled(result.enabled);setLoaded(true);
+    const result=await api.list(account);setCohorts(result.cohorts);setEnabled(result.enabled);setHasMore(result.hasMore);setLoaded(true);
   }
   async function select(id:string) {
     const result=await api.overview(account,id);setOverview(result.overview);setConfirm(null);
@@ -100,6 +101,7 @@ export function CoordinatorWorkspace({account}:{account:string}) {
         <section className={section+' space-y-3'}>
           <h2 className={heading+' text-lg'}>Pilot cohorts</h2>
           {cohorts.length===0&&<p className={muted}>No cohorts created yet.</p>}
+          {hasMore&&<p role="status" className={muted}>Showing the latest 100 cohorts. Review closed cohorts and their retention schedule before purging to make room for additional records.</p>}
           {cohorts.map(c=><button key={c.id} type="button" disabled={pending} aria-pressed={cohort?.id===c.id} onClick={()=>void run(async()=>{setOverview(null);await select(c.id);})} className={'w-full rounded-xl border p-3 text-left '+(cohort?.id===c.id?'border-emerald-500 bg-emerald-50 dark:bg-emerald-950':'border-slate-200 dark:border-slate-700')}>
             <span className={heading+' text-sm block'}>{c.title}</span><span className={muted+' block'}>{c.institution} · {c.status}</span>
           </button>)}
@@ -109,7 +111,7 @@ export function CoordinatorWorkspace({account}:{account:string}) {
           <label className="block text-sm font-medium">Cohort title<input className={input+' mt-1'} required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Grade 10 readiness pilot"/></label>
           <label className="block text-sm font-medium">School / institution<input className={input+' mt-1'} required maxLength={120} value={institution} onChange={e=>setInstitution(e.target.value)} placeholder="Participating institution"/></label>
           <p className={muted}>Use the institution name only, not staff or learner details. Confirm participation with the school first.</p>
-          <button type="submit" className={primary} disabled={!enabled||pending||!title.trim()||!institution.trim()}>Create cohort</button>
+          <button type="submit" className={primary} disabled={!enabled||pending||cohorts.length>=100||!title.trim()||!institution.trim()}>Create cohort</button>
         </form>
       </aside>
       {overview&&cohort&&summary?<div className="space-y-5 min-w-0">
