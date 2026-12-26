@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'">
+<title>Soma Teacher | Demonstration workspace</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#workspace" class="skip">Skip to workspace</a>
+<header class="topbar">
+  <div class="brand"><span class="brand-symbol" aria-hidden="true">S</span><div><strong>Soma Teacher</strong><span>Grade 10 implementation support</span></div></div>
+  <div class="head-actions"><span class="demo-tag">DEMONSTRATION · FICTIONAL DATA</span><button class="secondary" id="restart" type="button">Restart demo</button></div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <p class="eyebrow">Guided demonstration</p>
+    <nav id="nav" aria-label="Demonstration steps"></nav>
+    <div class="sidebar-note"><strong>Safe rehearsal</strong><p>No sign-in, no external AI, no real school records. All interactive changes remain in this browser session.</p></div>
+  </aside>
+  <main id="workspace" tabindex="-1">
+    <div id="live" role="status" aria-live="polite" class="sr-only"></div>
+    <div id="screen"></div>
+    <footer id="footer"></footer>
+  </main>
+</div>
+<noscript>This demonstration requires JavaScript. Enable it to explore the readiness and pilot workflow.</noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
