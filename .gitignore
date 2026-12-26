@@ -39,3 +39,6 @@ test-results/
 playwright-report/
 coverage/
 blob-report/
+
+# Standalone Soma Teacher rehearsal output
+/dist-soma-teacher-demo/
