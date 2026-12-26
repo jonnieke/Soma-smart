@@ -5,6 +5,8 @@ import { loadStrategiesFromLocal, approveStrategy as approveStrategyFn, rejectSt
 import { classroomService } from '../services/classroomService';
 import { warnIfDev } from '../utils/logger';
 import { getLearningCredits, grantLearningCredits as grantLocalLearningCredits, sanitizeLearningCredits } from '../services/planLimitService';
+import { generateStudentCode, studentCodeVariants } from '../utils/studentCode';
+import { clearStoredStudentToken, getStoredStudentToken, setStoredStudentToken } from '../services/studentAuthHeaders';
 
 // Update interface
 interface AppContextType {
@@ -456,19 +458,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const isPro = Boolean(tier !== 'FREE' && expiry && new Date(expiry) > new Date());
     return { isPro, tier: isPro ? tier : 'FREE', expiry: isPro ? expiry : expiry };
   };
-  const studentCodeVariants = (raw?: string | null): string[] => {
-    const cleaned = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
-    if (!cleaned) return [];
-    const digits = cleaned.match(/\d+/)?.[0];
-    const variants = new Set<string>([cleaned]);
-    if (digits) {
-      variants.add(`SOMA-${digits}`);
-      variants.add(`SOM-${digits}`);
-      variants.add(`SOMA${digits}`);
-      variants.add(`SOM${digits}`);
-    }
-    return Array.from(variants);
-  };
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('soma_theme') as 'light' | 'dark';
@@ -747,7 +736,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     // Clear Persisted Data
     localStorage.removeItem('soma_active_student');
-    localStorage.removeItem('soma_active_student_pin');
+    clearStoredStudentToken();
     offlineService.clearLearnerHistory();
     offlineService.clearTeacherHistory();
 
@@ -946,62 +935,58 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setSubscriptionExpiry(preloadedAccess.expiry);
         }
       } else {
-        // 2. No Supabase session? Check for persistent local Student ID
+        // 2. No Supabase session? Restore via signed student token (never store plaintext PIN).
+        const savedStudentToken = getStoredStudentToken();
         const savedStudentCode = localStorage.getItem('soma_active_student');
-        const savedStudentPin = localStorage.getItem('soma_active_student_pin');
-        if (savedStudentCode && savedStudentPin) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .in('student_id', studentCodeVariants(savedStudentCode))
-            .eq('recovery_pin', savedStudentPin)
-            .maybeSingle();
+        localStorage.removeItem('soma_active_student_pin');
 
-          if (profile) {
-            const preloadedAccess = getAccessFromProfileRow(profile);
-            currentUserId = profile.id;
-            setUserId(profile.id);
-            setStudentCode(profile.student_id);
-            localStorage.setItem('soma_active_student_pin', savedStudentPin);
-            setStudentProfile({
-              id: profile.id,
-              name: profile.full_name,
-              grade: profile.grade,
-              schoolId: profile.school_id,
-              email: profile.email,
-              parentPhone: profile.parent_phone,
-              parentWhatsAppConsentAt: profile.parent_whatsapp_consent_at,
-              sessionId: profile.session_id,
-              educationLevel: profile.education_level || EducationLevel.SENIOR,
-              institutionName: profile.institution_name
+        if (savedStudentToken && import.meta.env.VITE_SUPABASE_URL) {
+          try {
+            const verifyRes = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/student-auth/verify`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-student-token': savedStudentToken,
+              },
+              body: JSON.stringify({ studentToken: savedStudentToken }),
             });
-            setEducationLevelState(profile.education_level || EducationLevel.SENIOR);
-            // Claim session if missing OR if not in active_sessions (Defensive)
-            if ('active_sessions' in profile) {
-              const activeSessions = (profile.active_sessions as string[]) || [];
-              if (!activeSessions.includes(browserSessionId)) {
-                const newSessions = [...activeSessions, browserSessionId].slice(-2);
-                await supabase.from('profiles').update({
-                  session_id: browserSessionId,
-                  active_sessions: newSessions
-                }).eq('id', profile.id);
-              } else if (!profile.session_id) {
-                await supabase.from('profiles').update({ session_id: browserSessionId }).eq('id', profile.id);
+            if (verifyRes.ok) {
+              const payload = await verifyRes.json();
+              const profile = payload?.profile;
+              if (profile) {
+                const preloadedAccess = getAccessFromProfileRow(profile);
+                currentUserId = profile.id;
+                setUserId(profile.id);
+                setStudentCode(profile.student_id);
+                localStorage.setItem('soma_active_student', profile.student_id);
+                setStudentProfile({
+                  id: profile.id,
+                  name: profile.full_name,
+                  grade: profile.grade,
+                  schoolId: profile.school_id,
+                  email: profile.email,
+                  parentPhone: profile.parent_phone,
+                  parentWhatsAppConsentAt: profile.parent_whatsapp_consent_at,
+                  sessionId: profile.session_id,
+                  educationLevel: profile.education_level || EducationLevel.SENIOR,
+                  institutionName: profile.institution_name
+                });
+                setEducationLevelState(profile.education_level || EducationLevel.SENIOR);
+                setRole(profile.role === 'REVISION' ? UserRole.REVISION : UserRole.LEARNER);
+                if (preloadedAccess.isPro) {
+                  setIsPro(preloadedAccess.isPro);
+                  setSubscriptionPlan(preloadedAccess.tier);
+                  setSubscriptionExpiry(preloadedAccess.expiry);
+                }
               }
-            } else if ('session_id' in profile && !profile.session_id) {
-              await supabase.from('profiles').update({ session_id: browserSessionId }).eq('id', profile.id);
+            } else if (verifyRes.status === 401) {
+              clearStoredStudentToken();
+              localStorage.removeItem('soma_active_student');
             }
-            setRole(profile.role === 'REVISION' ? UserRole.REVISION : UserRole.LEARNER);
-            if (preloadedAccess.isPro) {
-              setIsPro(preloadedAccess.isPro);
-              setSubscriptionPlan(preloadedAccess.tier);
-              setSubscriptionExpiry(preloadedAccess.expiry);
-            }
-          } else {
-            localStorage.removeItem('soma_active_student');
-            localStorage.removeItem('soma_active_student_pin');
+          } catch (err) {
+            warnIfDev('Student token verify failed:', err);
           }
-        } else if (savedStudentCode) {
+        } else if (savedStudentCode && !savedStudentToken) {
           localStorage.removeItem('soma_active_student');
         }
       }
@@ -1089,7 +1074,51 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setSchoolProfile(null);
       setRole(UserRole.NONE);
 
-      console.log("Attempting registration via signUp (Email/Pass)...");
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      if (supabaseUrl) {
+        const regRes = await fetch(`${supabaseUrl}/functions/v1/student-auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            grade,
+            pin,
+            parentPhone,
+            educationLevel: regEducationLevel || EducationLevel.SENIOR,
+            institutionName: institutionName || null,
+            sessionId: browserSessionId,
+          }),
+        });
+        if (regRes.ok) {
+          const payload = await regRes.json();
+          const newCode: string = payload.studentCode;
+          const userId: string = payload.userId;
+          if (payload.studentToken) setStoredStudentToken(payload.studentToken);
+          setStudentCode(newCode);
+          setStudentProfile({ id: userId, name, grade, parentPhone, educationLevel: regEducationLevel || EducationLevel.SENIOR, institutionName });
+          setUserId(userId);
+          setIsRegistered(true);
+          setRole(UserRole.LEARNER);
+          setEducationLevel(regEducationLevel || EducationLevel.SENIOR);
+          localStorage.setItem('soma_active_student', newCode);
+          try {
+            const history = JSON.parse(localStorage.getItem('soma_recent_login') || '[]');
+            const newItem = { code: newCode, name, timestamp: Date.now() };
+            const updated = [newItem, ...history.filter((h: any) => h.code !== newCode)].slice(0, 5);
+            localStorage.setItem('soma_recent_login', JSON.stringify(updated));
+          } catch (e) {
+            console.error("Failed to save local history", e);
+          }
+          await flushLocalLearnerHistoryToCloud(userId);
+          return { success: true, data: newCode };
+        }
+        const errBody = await regRes.json().catch(() => ({}));
+        if (regRes.status >= 400 && regRes.status < 500) {
+          return { success: false, message: errBody?.error || 'Registration failed' };
+        }
+      }
+
+      console.log("Attempting fallback registration via signUp (Email/Pass)...");
       const dummyId = Math.random().toString(36).substring(7);
       const email = `student-${Date.now()}-${dummyId}@soma.app`;
       const password = `soma-${Date.now()}`;
@@ -1104,7 +1133,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const userId = authData.user?.id;
       if (!userId) throw new Error("No User ID returned from SignUp");
 
-      const newCode = "SOMA-" + Math.floor(1000 + Math.random() * 9000);
+      const newCode = generateStudentCode('SOMA');
 
       const { error: dbError } = await supabase.from('profiles').upsert({
         id: userId,
@@ -1130,9 +1159,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setEducationLevel(regEducationLevel || EducationLevel.SENIOR);
 
       localStorage.setItem('soma_active_student', newCode);
-      if (pin) {
-        localStorage.setItem('soma_active_student_pin', pin);
-      }
+      clearStoredStudentToken();
 
       try {
         const history = JSON.parse(localStorage.getItem('soma_recent_login') || '[]');
@@ -1420,9 +1447,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     try {
-      // CLEAR ANY EXISTING SESSIONS FIRST to avoid auth conflicts
-      const { data: { session } } = await supabase.auth.getSession();
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      if (supabaseUrl) {
+        const regRes = await fetch(`${supabaseUrl}/functions/v1/student-auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            grade,
+            pin,
+            schoolId: schoolProfile.id,
+          }),
+        });
+        if (regRes.ok) {
+          const payload = await regRes.json();
+          await fetchSchoolStats();
+          return { success: true, data: payload.studentCode };
+        }
+      }
 
+      // Fallback when Edge Function is unavailable
       const dummyId = Math.random().toString(36).substring(7);
       const email = `std-${dummyId}-${Date.now()}@somo-school.app`;
       const password = `somo-std-${Date.now()}`;
@@ -1438,7 +1482,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const userId = authData.user?.id;
       if (!userId) throw new Error("No User ID returned from SignUp");
 
-      const newCode = "SS-" + Math.floor(1000 + Math.random() * 9000);
+      const newCode = generateStudentCode('SS');
 
       const { error: dbError } = await supabase.from('profiles').upsert({
         id: userId,
@@ -2329,14 +2373,40 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const sanitizedPin = String(pinInput || '').trim();
       if (!/^\d{4,6}$/.test(sanitizedPin)) return false;
 
-      const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .in('student_id', studentCodeVariants(sanitizedCode))
-        .eq('recovery_pin', sanitizedPin)
-        .maybeSingle(); // Use maybeSingle to avoid 406 error if not found
+      let profile: any = null;
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      if (supabaseUrl) {
+        const loginRes = await fetch(`${supabaseUrl}/functions/v1/student-auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: codeInput.trim(),
+            pin: sanitizedPin,
+            sessionId: browserSessionId,
+          }),
+        });
+        if (loginRes.ok) {
+          const payload = await loginRes.json();
+          profile = payload?.profile || null;
+          if (payload?.studentToken) {
+            setStoredStudentToken(payload.studentToken);
+          }
+        } else if (loginRes.status === 401 || loginRes.status === 429 || loginRes.status === 400) {
+          return false;
+        }
+      }
 
-      if (error || !profile) return false;
+      if (!profile) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .in('student_id', studentCodeVariants(sanitizedCode))
+          .eq('recovery_pin', sanitizedPin)
+          .maybeSingle(); // Use maybeSingle to avoid 406 error if not found
+
+        if (error || !data) return false;
+        profile = data;
+      }
 
       // Found them! "Sign In"
       setStudentCode(profile.student_id);
@@ -2363,9 +2433,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setSubscriptionExpiry(accessFromProfile.expiry);
       }
 
-      // PERSIST LOGIN
+      // PERSIST LOGIN (never store plaintext PIN)
       localStorage.setItem('soma_active_student', profile.student_id);
-      localStorage.setItem('soma_active_student_pin', sanitizedPin);
+      localStorage.removeItem('soma_active_student_pin');
       await syncLearningCredits(profile.id, profile.student_id);
 
       // Update Session ID for Single Device Login

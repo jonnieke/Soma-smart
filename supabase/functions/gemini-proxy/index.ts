@@ -2,14 +2,14 @@
 // The client sends the prompt/model config, this function adds the key and forwards to Google.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { requireVerifiedUsageCount } from '../_shared/verifiedUsage.ts';
 import { buildTeacherPrompt, parseTeacherRequest, validateTeacherAnswer, type TeacherEvidence } from '../_shared/somaTeacherGrounding.ts';
 import { loadTeacherEvidence } from '../_shared/somaTeacherSources.ts';
 import { encode as encodeBase64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { sha256CacheKey, verifyStudentToken } from '../_shared/studentSession.ts';
 
 const BASE_CORS_HEADERS = {
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-student-code',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-student-code, x-student-token',
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
     'Vary': 'Origin',
 };
@@ -42,14 +42,15 @@ const corsHeadersFor = (req: Request) => {
 };
 
 const envFlag = (name: string) => String(Deno.env.get(name) || '').toLowerCase() === 'true';
-const FREE_AI_DAILY_LIMIT = Number(Deno.env.get('FREE_AI_DAILY_LIMIT') || '50');
-const GUEST_AI_DAILY_LIMIT = Number(Deno.env.get('GUEST_AI_DAILY_LIMIT') || '20');
+const FREE_AI_DAILY_LIMIT = Number(Deno.env.get('FREE_AI_DAILY_LIMIT') || '20');
+const GUEST_AI_DAILY_LIMIT = Number(Deno.env.get('GUEST_AI_DAILY_LIMIT') || '8');
 const DEFAULT_GEMINI_MODEL = Deno.env.get('DEFAULT_GEMINI_MODEL') || Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
 const HEAVY_GEMINI_MODEL = Deno.env.get('HEAVY_GEMINI_MODEL') || DEFAULT_GEMINI_MODEL;
 const EMBEDDING_MODEL = Deno.env.get('GEMINI_EMBEDDING_MODEL') || 'gemini-embedding-001';
-const MAX_OUTPUT_TOKENS_FREE = Math.max(3000, Number(Deno.env.get('MAX_OUTPUT_TOKENS_FREE') || '3000'));
-const MAX_OUTPUT_TOKENS_PAID = Math.max(8000, Number(Deno.env.get('MAX_OUTPUT_TOKENS_PAID') || '8000'));
-const MAX_OUTPUT_TOKENS_ADMIN = Math.max(16000, Number(Deno.env.get('MAX_OUTPUT_TOKENS_ADMIN') || '32768'));
+const MAX_OUTPUT_TOKENS_FREE = Math.max(800, Number(Deno.env.get('MAX_OUTPUT_TOKENS_FREE') || '1800'));
+const MAX_OUTPUT_TOKENS_PAID = Math.max(1500, Number(Deno.env.get('MAX_OUTPUT_TOKENS_PAID') || '4096'));
+const MAX_OUTPUT_TOKENS_ADMIN = Math.max(8000, Number(Deno.env.get('MAX_OUTPUT_TOKENS_ADMIN') || '32768'));
+const ALLOW_LEGACY_UNVERIFIED_STUDENT_CODE = envFlag('ALLOW_LEGACY_UNVERIFIED_STUDENT_CODE');
 const DISABLE_GUEST_AI = envFlag('DISABLE_GUEST_AI');
 const DISABLE_AUDIO_GENERATION = envFlag('DISABLE_AUDIO_GENERATION');
 const DISABLE_TALK_AND_LEARN = envFlag('DISABLE_TALK_AND_LEARN');
@@ -150,30 +151,45 @@ const isAdminEmail = (email: unknown) => {
     return Boolean(normalized && getAdminEmails().has(normalized));
 };
 
-const UNLIMITED_PROXY_LIMITS = {
-    ai_generation: 99999999,
-    exam_guru: 99999999,
-    exam_marking: 99999999,
-    quiz_generation: 99999999,
-    practice_generation: 99999999,
-    notes_generation: 99999999,
-    notebook_generation: 99999999,
-    listen_and_learn: 99999999,
-    talk_and_learn: 99999999,
-    grounded_library_help: 99999999,
-    deep_document_analysis: 99999999,
-    teacher_ai: 99999999,
+const WEEKLY_FAIR_USE_LIMITS: Record<string, number> = {
+    ai_generation: 120,
+    exam_guru: 50,
+    exam_marking: 15,
+    quiz_generation: 50,
+    practice_generation: 50,
+    notes_generation: 50,
+    notebook_generation: 50,
+    listen_and_learn: 40,
+    talk_and_learn: 12,
+    grounded_library_help: 40,
+    deep_document_analysis: 8,
+    teacher_ai: 50,
+};
+
+const MONTHLY_FAIR_USE_LIMITS: Record<string, number> = {
+    ai_generation: 200,
+    exam_guru: 80,
+    exam_marking: 25,
+    quiz_generation: 80,
+    practice_generation: 80,
+    notes_generation: 80,
+    notebook_generation: 80,
+    listen_and_learn: 60,
+    talk_and_learn: 20,
+    grounded_library_help: 60,
+    deep_document_analysis: 15,
+    teacher_ai: 100,
 };
 
 const FEATURE_LIMITS: Record<string, Record<string, number>> = {
-    GUEST: { ai_generation: 20, exam_guru: 5, exam_marking: 3, quiz_generation: 5, practice_generation: 5, notes_generation: 5, notebook_generation: 5, listen_and_learn: 5, talk_and_learn: 5, grounded_library_help: 3, deep_document_analysis: 1, teacher_ai: 3 },
-    FREE: { ai_generation: 50, exam_guru: 20, exam_marking: 10, quiz_generation: 20, practice_generation: 20, notes_generation: 20, notebook_generation: 20, listen_and_learn: 20, talk_and_learn: 20, grounded_library_help: 10, deep_document_analysis: 5, teacher_ai: 20 },
-    DAILY: { ...UNLIMITED_PROXY_LIMITS },
-    WEEKLY: { ...UNLIMITED_PROXY_LIMITS },
-    MONTHLY: { ...UNLIMITED_PROXY_LIMITS },
-    TERMLY: { ...UNLIMITED_PROXY_LIMITS },
-    ANNUAL: { ...UNLIMITED_PROXY_LIMITS },
-    PRO: { ...UNLIMITED_PROXY_LIMITS },
+    GUEST: { ai_generation: GUEST_AI_DAILY_LIMIT, exam_guru: 3, exam_marking: 1, quiz_generation: 3, practice_generation: 3, notes_generation: 3, notebook_generation: 3, listen_and_learn: 3, talk_and_learn: 2, grounded_library_help: 3, deep_document_analysis: 0, teacher_ai: 2 },
+    FREE: { ai_generation: FREE_AI_DAILY_LIMIT, exam_guru: 8, exam_marking: 3, quiz_generation: 8, practice_generation: 8, notes_generation: 8, notebook_generation: 8, listen_and_learn: 6, talk_and_learn: 3, grounded_library_help: 6, deep_document_analysis: 1, teacher_ai: 8 },
+    DAILY: { ai_generation: 60, exam_guru: 25, exam_marking: 8, quiz_generation: 25, practice_generation: 25, notes_generation: 25, notebook_generation: 25, listen_and_learn: 20, talk_and_learn: 6, grounded_library_help: 20, deep_document_analysis: 3, teacher_ai: 25 },
+    WEEKLY: { ...WEEKLY_FAIR_USE_LIMITS },
+    MONTHLY: { ...MONTHLY_FAIR_USE_LIMITS },
+    TERMLY: { ...MONTHLY_FAIR_USE_LIMITS },
+    ANNUAL: { ...MONTHLY_FAIR_USE_LIMITS },
+    PRO: { ...MONTHLY_FAIR_USE_LIMITS },
 };
 const MODEL_PRICING_USD_PER_1M: Record<string, { input: number; output: number }> = {
     'gemini-1.5-flash': { input: 0.075, output: 0.30 },
@@ -545,29 +561,61 @@ const resolveRequester = async (req: Request, supabase: any) => {
         }
     }
 
-    const studentCode = getRequestStudentCode(req);
-    const codeVariants = studentCodeVariants(studentCode);
-    if (codeVariants.length > 0) {
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('id, role, subscription_tier, subscription_status, subscription_expiry, expiry, student_id')
-            .in('student_id', codeVariants)
-            .maybeSingle();
-        if (profile) {
-            const { data: creditBal } = await supabase
-                .from('learning_credit_balances')
-                .select('credits')
-                .eq('profile_id', profile.id)
+    // Signed HMAC student session token (replaces spoofable raw x-student-code header).
+    const studentToken = req.headers.get('x-student-token')?.trim() || '';
+    if (studentToken) {
+        const verified = await verifyStudentToken(studentToken);
+        if (verified?.uid) {
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('id, role, subscription_tier, subscription_status, subscription_expiry, expiry, student_id')
+                .eq('id', verified.uid)
                 .maybeSingle();
-            return {
-                userId: profile.id,
-                studentCode: profile.student_id || codeVariants[0],
-                plan: effectivePlanForProfile(profile),
-                identifier: `student:${profile.student_id || codeVariants[0]}`,
-                profile,
-                hasCredits: (creditBal?.credits || 0) > 0,
-                isAdmin: false,
-            };
+            if (profile) {
+                const { data: creditBal } = await supabase
+                    .from('learning_credit_balances')
+                    .select('credits')
+                    .eq('profile_id', profile.id)
+                    .maybeSingle();
+                return {
+                    userId: profile.id,
+                    studentCode: profile.student_id || verified.code,
+                    plan: effectivePlanForProfile(profile),
+                    identifier: `user:${profile.id}`,
+                    profile,
+                    hasCredits: (creditBal?.credits || 0) > 0,
+                    isAdmin: false,
+                };
+            }
+        }
+    }
+
+    // Legacy unsigned x-student-code fallback is DISABLED by default to prevent quota hijacking.
+    if (ALLOW_LEGACY_UNVERIFIED_STUDENT_CODE) {
+        const studentCode = getRequestStudentCode(req);
+        const codeVariants = studentCodeVariants(studentCode);
+        if (codeVariants.length > 0) {
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('id, role, subscription_tier, subscription_status, subscription_expiry, expiry, student_id')
+                .in('student_id', codeVariants)
+                .maybeSingle();
+            if (profile) {
+                const { data: creditBal } = await supabase
+                    .from('learning_credit_balances')
+                    .select('credits')
+                    .eq('profile_id', profile.id)
+                    .maybeSingle();
+                return {
+                    userId: profile.id,
+                    studentCode: profile.student_id || codeVariants[0],
+                    plan: effectivePlanForProfile(profile),
+                    identifier: `student:${profile.student_id || codeVariants[0]}`,
+                    profile,
+                    hasCredits: (creditBal?.credits || 0) > 0,
+                    isAdmin: false,
+                };
+            }
         }
     }
 
@@ -599,21 +647,26 @@ const enforceFeatureLimit = async (supabase: any, requester: any, feature: strin
         }, 86400, corsHeaders);
     }
 
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    const query = supabase
-        .from('usage_cost_events')
-        .select('id', { count: 'exact', head: true })
-        .eq('feature', feature)
-        .gte('created_at', since.toISOString());
+    // Atomic EAT-timezone (Africa/Nairobi) daily quota counter — O(1) at 100k+ learners.
+    const { data: quotaRows, error: quotaError } = await supabase.rpc('consume_ai_feature_quota', {
+        p_identifier: requester.identifier,
+        p_feature: feature,
+        p_limit: limit,
+        p_amount: 1,
+    });
+    if (quotaError) {
+        throw new Response(JSON.stringify({
+            error: 'We could not verify your learning allowance. Please try again.',
+            code: 'LIMIT_VERIFICATION_UNAVAILABLE',
+            retryAfterSeconds: 30,
+        }), {
+            status: 503,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': '30', 'Cache-Control': 'no-store' },
+        });
+    }
 
-    if (requester.userId) query.eq('user_id', requester.userId);
-    else query.eq('metadata->>identifier', requester.identifier);
-
-    const { count, error } = await query;
-    requireVerifiedUsageCount(count, error, corsHeaders);
-
-    if ((count || 0) >= limit) {
+    const quotaRow = firstRpcRow(quotaRows);
+    if (!quotaRow?.allowed) {
         if (requester.userId) {
             const creditsNeeded = creditsForFeature(feature);
             const { data: creditResult, error: creditError } = await supabase.rpc('consume_learning_credits', {
@@ -632,7 +685,7 @@ const enforceFeatureLimit = async (supabase: any, requester: any, feature: strin
             feature,
             plan,
             limit,
-            usageCount: count || 0,
+            usageCount: quotaRow?.usage_count ?? limit,
             canBuyCredits: true
         }, 86400, corsHeaders);
     }
@@ -988,16 +1041,29 @@ serve(async (req) => {
             }
         }
 
-        const cacheKey = getTextCacheKey(normalizedModel, feature, normalizedContents, systemInstruction, stream);
-        if (cacheKey) {
-            const cached = textAnswerCache.get(cacheKey);
+        const rawCacheKey = getTextCacheKey(normalizedModel, feature, normalizedContents, systemInstruction, stream);
+        const hashedCacheKey = rawCacheKey ? await sha256CacheKey(rawCacheKey) : null;
+        if (hashedCacheKey) {
+            const cached = textAnswerCache.get(hashedCacheKey);
             if (cached && cached.expiresAt > Date.now()) {
                 return new Response(
                     JSON.stringify(cached.data),
-                    { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'X-Soma-Cache': 'HIT' }, status: 200 }
+                    { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'X-Soma-Cache': 'HIT-MEM' }, status: 200 }
                 );
             }
-            if (cached) textAnswerCache.delete(cacheKey);
+            if (cached) textAnswerCache.delete(hashedCacheKey);
+
+            // Check shared cross-isolate Postgres answer cache so repeated KCSE/CBC questions cost KES 0.
+            const { data: dbCached } = await supabase.rpc('get_ai_answer_cache', {
+                p_cache_key: hashedCacheKey,
+            });
+            if (dbCached) {
+                textAnswerCache.set(hashedCacheKey, { data: dbCached, expiresAt: Date.now() + TEXT_CACHE_TTL_MS });
+                return new Response(
+                    JSON.stringify(dbCached),
+                    { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'X-Soma-Cache': 'HIT-DB' }, status: 200 }
+                );
+            }
         }
 
         const geminiRes = await fetch(urlTarget, {
@@ -1052,12 +1118,19 @@ serve(async (req) => {
                 status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
             });
         }
-        if (cacheKey && data?.candidates?.[0]?.content?.parts?.[0]?.text) {
+        if (hashedCacheKey && data?.candidates?.[0]?.content?.parts?.[0]?.text) {
             if (textAnswerCache.size >= TEXT_CACHE_MAX_ENTRIES) {
                 const oldestKey = textAnswerCache.keys().next().value;
                 if (oldestKey) textAnswerCache.delete(oldestKey);
             }
-            textAnswerCache.set(cacheKey, { data, expiresAt: Date.now() + TEXT_CACHE_TTL_MS });
+            textAnswerCache.set(hashedCacheKey, { data, expiresAt: Date.now() + TEXT_CACHE_TTL_MS });
+            void supabase.rpc('set_ai_answer_cache', {
+                p_cache_key: hashedCacheKey,
+                p_model: normalizedModel,
+                p_feature: feature,
+                p_response_json: data,
+                p_ttl_seconds: 86400,
+            }).catch(() => undefined);
         }
         await recordGeminiUsageCost(supabase, requester, normalizedModel, feature, contents, systemInstruction, data);
 

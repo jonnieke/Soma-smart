@@ -2150,11 +2150,16 @@ Stay anchored to this context unless I ask for something broader.`;
           try {
             let authToken = import.meta.env.VITE_SUPABASE_ANON_KEY;
             const extraHeaders: Record<string, string> = {};
+            const studentToken = localStorage.getItem('soma_student_token') || '';
             try {
               const { data: { session } } = await supabase.auth.getSession();
               if (session?.access_token) {
                 authToken = session.access_token;
-              } else if (studentCode) {
+              }
+              if (studentToken) {
+                extraHeaders['x-student-token'] = studentToken;
+              }
+              if (studentCode) {
                 extraHeaders['x-student-code'] = studentCode;
               }
             } catch { /* ignore session read error */ }

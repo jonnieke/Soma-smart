@@ -81,40 +81,11 @@ serve(async (req) => {
             });
         }
 
-        const today = new Date().toISOString().slice(0, 10);
-        const { data: profile, error: profileError } = await supabase
-            .from('profiles')
-            .select('usage_date, usage_learner, usage_revision, usage_download, usage_teacher')
-            .eq('id', userData.user.id)
-            .single();
-
-        if (profileError || !profile) {
-            return new Response(JSON.stringify({ error: 'Profile not found' }), {
-                status: 404,
-                headers: { ...corsHeadersFor(req), 'Content-Type': 'application/json' }
-            });
-        }
-
-        const shouldReset = profile.usage_date !== today;
-        const baseCounts = {
-            usage_learner: shouldReset ? 0 : Number(profile.usage_learner || 0),
-            usage_revision: shouldReset ? 0 : Number(profile.usage_revision || 0),
-            usage_download: shouldReset ? 0 : Number(profile.usage_download || 0),
-            usage_teacher: shouldReset ? 0 : Number(profile.usage_teacher || 0)
-        };
-
         const targetColumn = usageColumns[type];
-        const nextCounts = {
-            ...baseCounts,
-            [targetColumn]: baseCounts[targetColumn as keyof typeof baseCounts] + 1
-        };
-
-        const { data: updated, error: updateError } = await supabase
-            .from('profiles')
-            .update({ ...nextCounts, usage_date: today })
-            .eq('id', userData.user.id)
-            .select('usage_learner, usage_revision, usage_download, usage_teacher')
-            .single();
+        const { data: updated, error: updateError } = await supabase.rpc('increment_profile_usage_column', {
+            p_profile_id: userData.user.id,
+            p_column: targetColumn,
+        });
 
         if (updateError) {
             throw updateError;

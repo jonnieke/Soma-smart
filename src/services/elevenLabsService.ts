@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { assertPlanLimit } from './planLimitService';
+import { getStudentAuthHeaders } from './studentAuthHeaders';
 
 // ==========================================================
 // VOICE LIBRARY — curated from ElevenLabs premade catalogue
@@ -114,16 +115,12 @@ export const speak = async (text: string, language: 'EN' | 'SW' = 'EN'): Promise
          // Fallback directly if no proxy config exists
     } else {
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const studentCode = localStorage.getItem('soma_active_student') || '';
+            const headers = await getStudentAuthHeaders({
+                'Content-Type': 'application/json',
+            });
             const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-proxy`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-                    ...(studentCode ? { 'x-student-code': studentCode } : {})
-                },
+                headers,
                 body: JSON.stringify({
                     voiceId: selectedVoiceId,
                     feature: 'listen_and_learn_voice',
@@ -201,16 +198,12 @@ export const playPodcast = async (
     // Helper to fetch audio
     const fetchAudio = async (text: string, voiceId: string): Promise<string> => {
         assertPlanLimit('listen_and_learn_podcast', text.length);
-        const { data: { session } } = await supabase.auth.getSession();
-        const token = session?.access_token;
-        const studentCode = localStorage.getItem('soma_active_student') || '';
+        const headers = await getStudentAuthHeaders({
+            'Content-Type': 'application/json',
+        });
         const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-proxy`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-                ...(studentCode ? { 'x-student-code': studentCode } : {})
-            },
+            headers,
             body: JSON.stringify({
                 voiceId,
                 feature: 'listen_and_learn_podcast',
@@ -340,16 +333,12 @@ export const speakConversational = async (text: string, voiceId: string): Promis
             };
             assertPlanLimit('conversational_voice', text.length);
 
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const studentCode = localStorage.getItem('soma_active_student') || '';
+            const headers = await getStudentAuthHeaders({
+                'Content-Type': 'application/json',
+            });
             const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-proxy`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-                    ...(studentCode ? { 'x-student-code': studentCode } : {})
-                },
+                headers,
                 body: JSON.stringify({ voiceId, feature: 'conversational_voice', ...payload })
             });
             if (!response.ok) throw new Error("Conversational proxy error");

@@ -2,9 +2,10 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { verifyStudentToken } from '../_shared/studentSession.ts';
 
 const BASE_CORS_HEADERS = {
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-student-code',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-student-code, x-student-token',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',
 };
@@ -35,14 +36,17 @@ const DISABLE_AUDIO_GENERATION = String(Deno.env.get('DISABLE_AUDIO_GENERATION')
 const KES_PER_USD = 130;
 const ELEVENLABS_USD_PER_1000_CHARS = 0.30;
 
+// Margin-safe daily character caps ($0.30/1k chars * 130 KES/USD = KES 39 / 1k chars).
+// FREE defaults to 0 so clients use free browser speechSynthesis unless spending learning credits.
+// DAILY (KES 20 pass) worst case = 400 chars (~KES 15.60), strictly below pass price.
 const VOICE_LIMITS: Record<string, Record<string, number>> = {
-    FREE: { listen_and_learn_voice: 30000, listen_and_learn_podcast: 8000, conversational_voice: 12000 },
-    DAILY: { listen_and_learn_voice: 80000, listen_and_learn_podcast: 30000, conversational_voice: 30000 },
-    WEEKLY: { listen_and_learn_voice: 350000, listen_and_learn_podcast: 140000, conversational_voice: 140000 },
-    MONTHLY: { listen_and_learn_voice: 1200000, listen_and_learn_podcast: 500000, conversational_voice: 500000 },
-    TERMLY: { listen_and_learn_voice: 3500000, listen_and_learn_podcast: 1500000, conversational_voice: 1500000 },
-    ANNUAL: { listen_and_learn_voice: 15000000, listen_and_learn_podcast: 6500000, conversational_voice: 6500000 },
-    PRO: { listen_and_learn_voice: 1200000, listen_and_learn_podcast: 500000, conversational_voice: 500000 },
+    FREE: { listen_and_learn_voice: 0, listen_and_learn_podcast: 0, conversational_voice: 0 },
+    DAILY: { listen_and_learn_voice: 250, listen_and_learn_podcast: 0, conversational_voice: 150 },
+    WEEKLY: { listen_and_learn_voice: 1200, listen_and_learn_podcast: 600, conversational_voice: 600 },
+    MONTHLY: { listen_and_learn_voice: 3000, listen_and_learn_podcast: 1500, conversational_voice: 1500 },
+    TERMLY: { listen_and_learn_voice: 3000, listen_and_learn_podcast: 1500, conversational_voice: 1500 },
+    ANNUAL: { listen_and_learn_voice: 3000, listen_and_learn_podcast: 1500, conversational_voice: 1500 },
+    PRO: { listen_and_learn_voice: 3000, listen_and_learn_podcast: 1500, conversational_voice: 1500 },
 };
 
 const getClientIp = (req: Request) => (
@@ -105,21 +109,24 @@ const resolveRequester = async (req: Request, supabase: any) => {
         }
     }
 
-    const studentCode = req.headers.get('x-student-code')?.trim();
-    const codeVariants = studentCodeVariants(studentCode);
-    if (codeVariants.length > 0) {
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('id, role, subscription_tier, subscription_status, subscription_expiry, expiry, student_id')
-            .in('student_id', codeVariants)
-            .maybeSingle();
-        if (profile) {
-            return {
-                userId: profile.id,
-                studentCode: profile.student_id || codeVariants[0],
-                plan: effectivePlanForProfile(profile),
-                identifier: `student:${profile.student_id || codeVariants[0]}`,
-            };
+    // Signed HMAC student token (never trust raw unsigned x-student-code header).
+    const studentToken = req.headers.get('x-student-token')?.trim() || '';
+    if (studentToken) {
+        const verified = await verifyStudentToken(studentToken);
+        if (verified?.uid) {
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('id, role, subscription_tier, subscription_status, subscription_expiry, expiry, student_id')
+                .eq('id', verified.uid)
+                .maybeSingle();
+            if (profile) {
+                return {
+                    userId: profile.id,
+                    studentCode: profile.student_id || verified.code,
+                    plan: effectivePlanForProfile(profile),
+                    identifier: `user:${profile.id}`,
+                };
+            }
         }
     }
 
@@ -162,25 +169,26 @@ const enforceVoiceLimit = async (supabase: any, requester: any, feature: string,
         });
     }
 
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    const query = supabase
-        .from('usage_cost_events')
-        .select('input_tokens')
-        .eq('feature', feature)
-        .gte('created_at', since.toISOString());
+    // Atomic EAT-timezone daily character quota — fail closed if RPC fails.
+    const { data: quotaRows, error: quotaError } = await supabase.rpc('consume_ai_feature_quota', {
+        p_identifier: requester.identifier,
+        p_feature: feature,
+        p_limit: limit,
+        p_amount: Math.max(1, characters),
+    });
 
-    if (requester.userId) query.eq('user_id', requester.userId);
-    else query.eq('metadata->>identifier', requester.identifier);
-
-    const { data, error } = await query;
-    if (error) {
-        console.error('Voice limit count failed, allowing request:', error);
-        return;
+    if (quotaError) {
+        throw new Response(JSON.stringify({
+            error: 'Could not verify voice allowance. Please try device speech or retry shortly.',
+            code: 'LIMIT_VERIFICATION_UNAVAILABLE',
+        }), {
+            status: 503,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
     }
 
-    const used = (data || []).reduce((sum: number, row: any) => sum + (Number(row.input_tokens) || 0), 0);
-    if (used + characters > limit) {
+    const quotaRow = Array.isArray(quotaRows) ? quotaRows[0] : quotaRows;
+    if (!quotaRow?.allowed) {
         if (requester.userId) {
             const { data: creditResult, error: creditError } = await supabase.rpc('consume_learning_credits', {
                 p_profile_id: requester.userId,
@@ -198,7 +206,7 @@ const enforceVoiceLimit = async (supabase: any, requester: any, feature: string,
             feature,
             plan,
             limit,
-            usageCount: used,
+            usageCount: quotaRow?.usage_count ?? limit,
             canBuyCredits: true
         }), {
             status: 429,

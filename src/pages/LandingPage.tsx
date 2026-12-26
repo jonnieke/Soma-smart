@@ -111,11 +111,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({ authError: initialAuth
         // the higher registered-user limit instead of the guest IP limit (3/day).
         let authToken = import.meta.env.VITE_SUPABASE_ANON_KEY;
         const extraHeaders: Record<string, string> = {};
+        const studentToken = localStorage.getItem('soma_student_token') || '';
         try {
             const { data: { session } } = await supabase.auth.getSession();
             if (session?.access_token) {
                 authToken = session.access_token;
-            } else if (studentCode) {
+            }
+            if (studentToken) {
+                extraHeaders['x-student-token'] = studentToken;
+            }
+            if (studentCode) {
                 extraHeaders['x-student-code'] = studentCode;
             }
         } catch { /* ignore */ }
@@ -392,11 +397,13 @@ Question/Topic: ${activeQuestion || 'Solve and explain the attached homework que
                         ]
                     }]
                 };
+                const studentToken = localStorage.getItem('soma_student_token') || '';
                 const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-proxy`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+                        ...(studentToken ? { 'x-student-token': studentToken } : {}),
                         ...(studentCode ? { 'x-student-code': studentCode } : {})
                     },
                     body: JSON.stringify(payload)

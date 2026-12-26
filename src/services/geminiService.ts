@@ -14,6 +14,7 @@ import { learnerPoolService } from './learnerPoolService';
 import { supabase } from "../lib/supabase";
 import { buildGeminiUsagePayload, inferAiFeature, trackUsageCost } from "./usageCostService";
 import { assertPlanLimit, recordPlanUsage } from "./planLimitService";
+import { getStudentAuthHeaders } from "./studentAuthHeaders";
 
 // Custom error thrown when the backend returns 429 (usage limit exceeded).
 // Callers can instanceof-check this to show login/register UI instead of a generic error.
@@ -45,18 +46,9 @@ export const callGeminiProxy = async (model: string, contents: any, generationCo
   const isAdminRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
   if (!isAdminRoute) assertPlanLimit(feature);
 
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
-
-  // For learners using the SOMA-XXXX code system (no Supabase JWT),
-  // pass the student code so the proxy can identify them as registered.
-  const studentCode = localStorage.getItem('soma_active_student') || '';
-
-  const headers: Record<string, string> = {
+  const headers = await getStudentAuthHeaders({
     'Content-Type': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-    ...(studentCode ? { 'x-student-code': studentCode } : {})
-  };
+  });
 
   const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-proxy`, {
     method: 'POST',

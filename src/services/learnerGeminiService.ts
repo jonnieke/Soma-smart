@@ -16,6 +16,7 @@ import {
 // We no longer use VITE_GEMINI_API_KEY on the client.
 // Instead, we call a Supabase Edge Function which adds the key server-side.
 import { supabase } from "../lib/supabase";
+import { getStudentAuthHeaders } from "./studentAuthHeaders";
 import { buildGeminiUsagePayload, inferAiFeature, trackUsageCost } from "./usageCostService";
 import { assertPlanLimit, recordPlanUsage } from "./planLimitService";
 import { learnerPoolService } from "./learnerPoolService";
@@ -47,15 +48,9 @@ const callGeminiProxy = async (model: string, contents: any, generationConfig: a
   const feature = inferAiFeature(contents, systemInstruction);
   assertPlanLimit(feature);
 
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
-  const studentCode = localStorage.getItem('soma_active_student') || '';
-
-  const headers: Record<string, string> = {
+  const headers = await getStudentAuthHeaders({
     'Content-Type': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-    ...(studentCode ? { 'x-student-code': studentCode } : {})
-  };
+  });
 
   const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-proxy`, {
     method: 'POST',
@@ -103,15 +98,9 @@ const callGeminiProxy = async (model: string, contents: any, generationConfig: a
 const callGeminiProxyStream = async (_model: string, contents: any, generationConfig: any = {}, systemInstruction: any = null) => {
   const feature = inferAiFeature(contents, systemInstruction);
   assertPlanLimit(feature);
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
-  const studentCode = localStorage.getItem('soma_active_student') || '';
-
-  const headers: Record<string, string> = {
+  const headers = await getStudentAuthHeaders({
     'Content-Type': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-    ...(studentCode ? { 'x-student-code': studentCode } : {})
-  };
+  });
 
   const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-proxy`, {
     method: 'POST',
