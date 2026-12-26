@@ -270,6 +270,7 @@ export const TeacherDashboardOverview: React.FC<TeacherDashboardOverviewProps> =
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-wrap justify-end gap-2">
         <button onClick={() => navigate('/teacher/grade10-readiness')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"><GraduationCap className="h-4 w-4" /> Soma Teacher · Grade 10 readiness</button>
+        <button onClick={() => navigate('/teacher/development')} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"><GraduationCap className="h-4 w-4" /> Professional development</button>
         <button onClick={() => navigate('/teacher/curriculum-review')} className="rounded-lg border border-indigo-200 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Curriculum review · assigned mappings</button>
       </div>
       {/* --- CLASSROOM CONTEXT & COMMAND BAR --- */}
