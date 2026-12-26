@@ -42,3 +42,7 @@ verify_jwt = false
 # Body validates the administrator JWT or dedicated scheduler secret before any writes.
 [functions.sync-learning-videos]
 verify_jwt = false
+
+# User JWT is also verified inside the handler; no public or service-key-only calls.
+[functions.soma-teacher-pilot]
+verify_jwt = true
