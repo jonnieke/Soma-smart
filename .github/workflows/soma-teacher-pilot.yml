@@ -2,7 +2,6 @@ name: Soma Teacher pilot database checks
 on:
   pull_request:
     paths:
-      - 'docs/soma-teacher-pilot-schema.sql'
       - 'supabase/migrations/**'
       - 'supabase/tests/soma_teacher_pilot.sql'
       - '.github/workflows/soma-teacher-pilot.yml'
@@ -29,19 +28,8 @@ jobs:
       PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Generate migration name with the installed CLI if needed
-        run: |
-          if ! compgen -G 'supabase/migrations/*_soma_teacher_pilot.sql' > /dev/null; then
-            npx --no-install supabase migration new soma_teacher_pilot
-          fi
-          ls supabase/migrations/*_soma_teacher_pilot.sql
-      - name: Test candidate against isolated PostgreSQL
+      - name: Test actual migration against isolated PostgreSQL
         run: |
           psql -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid primary key);"
-          psql -v ON_ERROR_STOP=1 -f docs/soma-teacher-pilot-schema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261226120859_soma_teacher_pilot.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/soma_teacher_pilot.sql
