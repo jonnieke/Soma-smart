@@ -3,6 +3,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requireVerifiedUsageCount } from '../_shared/verifiedUsage.ts';
+import { buildTeacherPrompt, parseTeacherRequest, validateTeacherAnswer, type TeacherEvidence } from '../_shared/somaTeacherGrounding.ts';
+import { loadTeacherEvidence } from '../_shared/somaTeacherSources.ts';
 import { encode as encodeBase64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -806,11 +808,49 @@ serve(async (req) => {
             );
         }
 
-        const { model, feature: featureHint, contents, generationConfig, systemInstruction, stream, cachedContent } = await req.json();
-        const feature = normalizeFeatureHint(featureHint, contents, systemInstruction);
-        const normalizedModel = selectGeminiModel(feature, model);
+        const body = await req.json();
+        let { model, feature: featureHint, contents, generationConfig, systemInstruction, stream, cachedContent } = body;
         const supabase = getSupabaseAdmin();
         const requester = await resolveRequester(req, supabase);
+        let teacherResponse: { sourceId: string; evidence: TeacherEvidence | null; mode: 'practice' | 'grounded' } | null = null;
+        if (Object.prototype.hasOwnProperty.call(body, 'somaTeacher')) {
+            const teacherRequest = parseTeacherRequest(body.somaTeacher);
+            const teacherJson = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), {
+                status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+            });
+            // Only a verified Supabase user session, not a student code or guest, may access the teacher workflow.
+            if (!requester.userId || requester.identifier !== `user:${requester.userId}` ||
+                !req.headers.get('Authorization')?.startsWith('Bearer ') ||
+                (requester.profile?.role !== 'TEACHER' && !requester.isAdmin)) {
+                return teacherJson({ error: 'Sign in with a teacher account to use Soma Teacher.' }, 403);
+            }
+            if (!teacherRequest) return teacherJson({ error: 'Invalid Soma Teacher request.' }, 400);
+            const readEvidence = (id?: string) => loadTeacherEvidence(
+                supabase, requester.userId, teacherRequest.subjectId,
+                Deno.env.get('SOMA_TEACHER_PILOT_USER_IDS') || '',
+                Deno.env.get('SOMA_TEACHER_AUTHORISED_SOURCES') || '[]', id,
+            );
+            if (teacherRequest.action === 'sources') {
+                const sources = await readEvidence();
+                return teacherJson({ sources, status: sources.length ? 'available' : 'unavailable' });
+            }
+            const evidence = teacherRequest.mode === 'grounded' ? (await readEvidence(teacherRequest.outcomeId))[0] : undefined;
+            if (teacherRequest.mode === 'grounded' && !evidence) {
+                return teacherJson({ error: 'This curriculum source is not authorised and independently verified for the pilot. Use general teaching practice instead.' }, 409);
+            }
+            // Replace every client-controlled model input for this workflow.
+            const prompt = buildTeacherPrompt(teacherRequest, evidence);
+            contents = prompt.contents;
+            systemInstruction = prompt.systemInstruction;
+            generationConfig = { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 2048 };
+            model = undefined;
+            featureHint = 'teacher_ai';
+            stream = false;
+            cachedContent = undefined;
+            teacherResponse = { sourceId: prompt.sourceId, evidence: evidence || null, mode: teacherRequest.mode };
+        }
+        const feature = normalizeFeatureHint(featureHint, contents, systemInstruction);
+        const normalizedModel = selectGeminiModel(feature, model);
         const paidPlan = requester.isAdmin || !['GUEST', 'FREE'].includes(String(requester.plan || 'FREE')) || !!requester.hasCredits;
         const outputTokenCap = requester.isAdmin
             ? MAX_OUTPUT_TOKENS_ADMIN
@@ -1000,6 +1040,18 @@ serve(async (req) => {
         }
 
         const data = await geminiRes.json();
+        if (teacherResponse) {
+            await recordGeminiUsageCost(supabase, requester, normalizedModel, feature, contents, systemInstruction, data);
+            const parts = data?.candidates?.[0]?.content?.parts;
+            const raw = Array.isArray(parts) ? parts.filter((part) => !part?.thought && typeof part?.text === 'string').map((part) => part.text).join('') : '';
+            const answer = validateTeacherAnswer(raw, teacherResponse.sourceId);
+            if (!answer) return new Response(JSON.stringify({ error: 'The assistant could not validate its response. Please try again.' }), {
+                status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+            });
+            return new Response(JSON.stringify({ answer, mode: teacherResponse.mode, evidence: teacherResponse.evidence }), {
+                status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+            });
+        }
         if (cacheKey && data?.candidates?.[0]?.content?.parts?.[0]?.text) {
             if (textAnswerCache.size >= TEXT_CACHE_MAX_ENTRIES) {
                 const oldestKey = textAnswerCache.keys().next().value;
