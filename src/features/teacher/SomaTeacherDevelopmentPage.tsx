@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, ClipboardList, Download, GraduationCap, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { SomaTeacherPilotPanel } from './SomaTeacherPilotPanel';
 import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { CHALLENGE_CATEGORIES, DEVELOPMENT_MODULES, type DevelopmentModule, type DevelopmentQuestion } from './somaTeacherDevelopmentCurriculum';
@@ -177,7 +178,7 @@ function PilotInsights({ state, onChange }: { state: DevelopmentState; onChange:
       <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Voluntary export only. It contains a random report ID, readiness scores, completed module IDs and selected challenge categories. It is pseudonymous, not a certificate. Nothing is uploaded or sent to KICD.</p>
     </section>
     <section className={panel}>
-      <h2 className={title + ' text-xl'}>Pilot report collector</h2>
+      <h2 className={title + ' text-xl'}>Local file-based pilot report collector</h2>
       <p className={muted + ' mt-1'}>For a pilot coordinator: import reports that teachers voluntarily share. Only this browser session processes the reports. No cloud database or school-wide sharing is involved.</p>
       <label className="mt-4 block rounded-xl border border-dashed border-slate-300 p-4 dark:border-slate-700">
         <span className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-white"><Upload className="h-4 w-4" /> Import Soma Teacher JSON reports (up to 50 per batch)</span>
@@ -222,7 +223,7 @@ function PilotInsights({ state, onChange }: { state: DevelopmentState; onChange:
 }
 
 type Tab = 'path' | 'diagnostic' | 'insights';
-export function DevelopmentWorkspace({ storageKey }: { storageKey?: string }) {
+export function DevelopmentWorkspace({ storageKey, pilotAccount }: { storageKey?: string; pilotAccount?: string }) {
   const [initial] = useState(() => getInitialState(storageKey));
   const [state, setState] = useState(initial.state);
   const [storageMode, setStorageMode] = useState<StorageMode>(initial.mode);
@@ -296,10 +297,11 @@ export function DevelopmentWorkspace({ storageKey }: { storageKey?: string }) {
       <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setDiagnosticStage('baseline')} aria-pressed={diagnosticStage === 'baseline'} className={diagnosticStage === 'baseline' ? primary : secondary}>Baseline</button><button type="button" onClick={() => setDiagnosticStage('followUp')} aria-pressed={diagnosticStage === 'followUp'} className={diagnosticStage === 'followUp' ? primary : secondary}>Follow-up</button></div>
       <Diagnostic key={diagnosticStage} stage={diagnosticStage} state={state} onChange={update} onContinue={backToPath} />
     </>}
+    {tab === 'insights' && pilotAccount && <SomaTeacherPilotPanel account={pilotAccount} state={state} />}
     <div hidden={tab !== 'insights'}><PilotInsights state={state} onChange={update} /></div>
     <section className="flex flex-wrap items-start justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
       <div>
-        <p className={muted}>{storageMode === 'device' ? 'Progress is stored for this teacher account on this browser only. It is not cloud-synced.' : 'Progress is session-only. Sign in with a teacher account to enable device storage when available.'}</p>
+        <p className={muted}>{storageMode === 'device' ? 'Progress is stored for this teacher account on this browser only. It is not automatically cloud-synced; institutional pilot sharing is voluntary.' : 'Progress is session-only. Sign in with a teacher account to enable device storage when available.'}</p>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Module checks and readiness results are self-directed practice, not verified classroom proficiency or CPD credit.</p>
       </div>
       {confirmReset ? <div className="flex flex-wrap items-center gap-2"><span className="text-sm text-slate-600">Clear this learning journey?</span><button type="button" className={secondary} onClick={() => setConfirmReset(false)}>Cancel</button><button type="button" className={btn + ' bg-rose-700 text-white'} onClick={() => { update(emptyDevelopmentState(newReportId())); setConfirmReset(false); setTab('path'); setModuleId(DEVELOPMENT_MODULES[0].id); }}>Confirm reset</button></div> : <button type="button" className={secondary} onClick={() => setConfirmReset(true)}>Reset my progress</button>}
@@ -310,7 +312,7 @@ export function DevelopmentWorkspace({ storageKey }: { storageKey?: string }) {
 export function SomaTeacherDevelopment() {
   const { role, userId, teacherProfile } = useApp();
   const account = role === UserRole.TEACHER && userId && teacherProfile?.id === userId ? userId : null;
-  return <DevelopmentWorkspace key={account || 'preview'} storageKey={account ? 'soma-teacher-development-v1:' + account : undefined} />;
+  return <DevelopmentWorkspace key={account || 'preview'} storageKey={account ? 'soma-teacher-development-v1:' + account : undefined} pilotAccount={account || undefined} />;
 }
 export default function SomaTeacherDevelopmentPage() {
   return <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10"><SomaTeacherDevelopment /></main>;
