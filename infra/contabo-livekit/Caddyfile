@@ -1,0 +1,7 @@
+live.somaai.co.ke {
+    reverse_proxy 127.0.0.1:7880
+}
+
+turn.somaai.co.ke {
+    respond "Soma AI TURN endpoint active" 200
+}

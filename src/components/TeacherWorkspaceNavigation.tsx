@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpenCheck, ExternalLink, GraduationCap, Home, Store } from 'lucide-react';
+import { BookOpenCheck, ExternalLink, GraduationCap, Home, Store, Video } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const DASHBOARD_SHELL_PATHS = new Set([
@@ -20,6 +20,7 @@ const destinations = [
   { label: 'Professional development', mobileLabel: 'Training', to: '/teacher/development', icon: GraduationCap, active: (path: string) => path === '/teacher/development' },
   { label: 'Curriculum review', mobileLabel: 'Review', to: '/teacher/curriculum-review', icon: BookOpenCheck, active: (path: string) => path === '/teacher/curriculum-review' },
   { label: 'Paper Studio', mobileLabel: 'Paper Studio', to: '/teacher/paper-studio', icon: BookOpenCheck, active: (path: string) => path.startsWith('/teacher/paper-studio') || path === '/teacher/school-library' },
+  { label: 'Live classes', mobileLabel: 'Live', to: '/teacher/live-classes', icon: Video, active: (path: string) => path.startsWith('/teacher/live-classes') },
   { label: 'Sell materials', mobileLabel: 'Sell', to: '/teacher/creator-studio', icon: Store, active: (path: string) => path === '/teacher/earnings' || path.startsWith('/teacher/creator-studio') || path.startsWith('/teacher/seller') },
 ] as const;
 

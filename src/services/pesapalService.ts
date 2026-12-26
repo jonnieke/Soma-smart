@@ -61,6 +61,28 @@ export const pesapalService = {
     },
 
     /**
+     * Initiates a live class tuition payment via Pesapal
+     */
+    async initiateLiveClassPayment(userId: string, liveEnrollmentId: string, customer: { email: string; firstName: string; lastName: string; phone: string }) {
+        const { data, error } = await supabase.functions.invoke('pesapal/initiate-order', {
+            body: {
+                userId,
+                liveEnrollmentId,
+                billing_address: {
+                    email_address: customer.email,
+                    phone_number: customer.phone,
+                    first_name: customer.firstName,
+                    last_name: customer.lastName,
+                    country_code: 'KE'
+                }
+            }
+        });
+
+        if (error) throw error;
+        return data;
+    },
+
+    /**
      * Checks the status of a specific order
      */
     async checkTransactionStatus(params: string | { orderTrackingId?: string | null; merchantReference?: string | null }) {

@@ -67,12 +67,12 @@ const requestPesapalToken = async () => {
   if (!response.ok || !data?.token) throw new Error(`Payment provider authentication failed (${response.status})`);
   return data.token as string;
 };
-const paymentCallbackUrl = (reference: string) => {
+const paymentCallbackUrl = (reference: string, customPath = '/pricing', extraParams: Record<string, string> = {}) => {
   const configured = Deno.env.get('PUBLIC_APP_URL') || 'https://somaai.co.ke';
   const appUrl = new URL(configured);
   if (!PRODUCTION_ORIGINS.has(appUrl.origin) && !PREVIEW_ORIGINS.has(appUrl.origin)) throw new Error('PUBLIC_APP_URL is not approved');
-  appUrl.pathname = '/pricing';
-  appUrl.search = new URLSearchParams({ status: 'verifying', ref: reference }).toString();
+  appUrl.pathname = customPath;
+  appUrl.search = new URLSearchParams({ status: 'verifying', ref: reference, ...extraParams }).toString();
   return appUrl.toString();
 };
 const submitOrder = async (order: Record<string, unknown>) => {
@@ -136,6 +136,17 @@ const fulfillClaimedTransaction = async (supabase: ReturnType<typeof serviceClie
       });
       if (error) throw error;
     }
+    return;
+  }
+  if (tx.type === 'LIVE_CLASS_ENROLLMENT') {
+    const enrollmentId = String(tx.description || '').match(/LIVE_ENROLLMENT:([0-9a-f-]{36})/i)?.[1];
+    if (!enrollmentId) throw new Error('Live class enrollment metadata is invalid');
+    const { error } = await supabase.rpc('record_live_class_payment', {
+      p_enrollment_id: enrollmentId,
+      p_payment_reference: tx.reference_code,
+      p_gross_amount_kes: Number(tx.amount),
+    });
+    if (error) throw error;
     return;
   }
   if (tx.type !== 'SUBSCRIPTION') throw new Error('Unsupported payment transaction type');
@@ -241,14 +252,38 @@ serve(async (req) => {
       const body = await req.json();
       const billing = body.billing_address || {};
       const materialId = cleanText(body.materialId, 36);
+      const liveEnrollmentId = cleanText(body.liveEnrollmentId, 36);
       const planId = cleanText(body.planId, 40);
       const targetUserId = user?.id || cleanText(body.userId, 40) || '00000000-0000-0000-0000-000000000000';
       let amount: number;
-      let type: 'MARKETPLACE_PURCHASE' | 'CREDIT_PACK' | 'SUBSCRIPTION';
+      let type: 'MARKETPLACE_PURCHASE' | 'CREDIT_PACK' | 'SUBSCRIPTION' | 'LIVE_CLASS_ENROLLMENT';
       let description: string;
       let providerDescription: string;
       let prefix: string;
-      if (materialId) {
+      let callbackPath = '/pricing';
+      let callbackExtra: Record<string, string> = {};
+      if (liveEnrollmentId) {
+        const { data: enrollment, error: enrollError } = await supabase
+          .from('live_class_enrollments')
+          .select('id, program_id, gross_amount_kes, payment_status')
+          .eq('id', liveEnrollmentId)
+          .maybeSingle();
+        if (enrollError || !enrollment) return json({ error: 'Live class enrollment not found' }, 404, corsHeaders);
+        if (enrollment.payment_status !== 'PENDING') return json({ error: 'Enrollment is already paid or closed' }, 400, corsHeaders);
+        const { data: program, error: progError } = await supabase
+          .from('live_programs')
+          .select('id, title, invite_code, status')
+          .eq('id', enrollment.program_id)
+          .maybeSingle();
+        if (progError || !program || program.status !== 'ACTIVE') return json({ error: 'Live class is not active' }, 400, corsHeaders);
+        amount = Number(enrollment.gross_amount_kes);
+        type = 'LIVE_CLASS_ENROLLMENT';
+        prefix = 'LIVE';
+        providerDescription = `Soma AI Live Class: ${cleanText(program.title, 65)}`;
+        description = `LIVE_ENROLLMENT:${enrollment.id}|PROGRAM:${program.id}`;
+        callbackPath = `/live/${program.invite_code}`;
+        callbackExtra = { enrollment: enrollment.id };
+      } else if (materialId) {
         const { data: material, error } = await supabase.from('creator_materials').select('id, title, price_kes').eq('id', materialId).eq('status', 'PUBLISHED').single();
         if (error || !material) return json({ error: 'Published marketplace material not found' }, 404, corsHeaders);
         amount = Number(material.price_kes);
@@ -284,6 +319,9 @@ serve(async (req) => {
         created_at: new Date().toISOString(),
       });
       if (insertError) throw new Error(`Could not create payment transaction: ${insertError.message}`);
+      if (liveEnrollmentId) {
+        await supabase.from('live_class_enrollments').update({ payment_reference: reference, updated_at: new Date().toISOString() }).eq('id', liveEnrollmentId);
+      }
 
       // Receipt contacts belong in a private table, never in the public transaction description.
       const receiptPhone = cleanText(billing.phone_number, 24).replace(/[^+0-9]/g, '');
@@ -303,7 +341,7 @@ serve(async (req) => {
           currency: 'KES',
           amount,
           description: providerDescription,
-          callback_url: paymentCallbackUrl(reference),
+          callback_url: paymentCallbackUrl(reference, callbackPath, callbackExtra),
           notification_id: Deno.env.get('PESAPAL_IPN_ID'),
           billing_address: {
             email_address: cleanText(billing.email_address || user?.email || 'learner@soma.app', 160),
@@ -326,7 +364,7 @@ serve(async (req) => {
       const body = await req.json();
       const reference = cleanText(body.merchantReference, 100);
       // Only modern random checkout references may act as receipt capabilities.
-      if (!/^(SUB|CREDIT|MKT)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)) return json({ receipt: null }, 200, corsHeaders);
+      if (!/^(SUB|CREDIT|MKT|LIVE)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)) return json({ receipt: null }, 200, corsHeaders);
       const { data: tx, error: receiptError } = await supabase.from('transactions')
         .select('reference_code,user_id,amount,status,type,description,created_at,order_tracking_id')
         .eq('reference_code', reference).maybeSingle();

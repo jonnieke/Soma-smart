@@ -71,6 +71,10 @@ const MarketplacePage = React.lazy(() => safeImport(() => import('./features/mar
 const DistrictDashboard = React.lazy(() => safeImport(() => import('./features/district/DistrictDashboard').then(module => ({ default: module.DistrictDashboard }))));
 const PurchasedLibraryView = React.lazy(() => safeImport(() => import('./features/marketplace/CreatorPurchasedLibraryPage').then(module => ({ default: module.CreatorPurchasedLibraryPage }))));
 const CreatorStudioPage = React.lazy(() => safeImport(() => import('./features/marketplace/CreatorStudioPage').then(module => ({ default: module.CreatorStudioPage }))));
+const TeacherLiveClassesPage = React.lazy(() => safeImport(() => import('./features/live/TeacherLiveClassesPage').then(module => ({ default: module.TeacherLiveClassesPage }))));
+const LiveClassDirectoryPage = React.lazy(() => safeImport(() => import('./features/live/LiveClassDirectoryPage').then(module => ({ default: module.LiveClassDirectoryPage }))));
+const LiveClassInvitePage = React.lazy(() => safeImport(() => import('./features/live/LiveClassInvitePage').then(module => ({ default: module.LiveClassInvitePage }))));
+const LiveClassroomRoomPage = React.lazy(() => safeImport(() => import('./features/live/LiveClassroomRoomPage').then(module => ({ default: module.LiveClassroomRoomPage }))));
 
 
 // Phase 5 — Assessment Delivery, Marking & Intelligence
@@ -168,7 +172,7 @@ const GlobalNavigation: React.FC = () => {
         { label: 'Exam Calendar', icon: BookOpen, to: '/guide', active: pathname.startsWith('/guide') },
     ];
 
-    if (pathname === '/' || pathname === '/learning-videos' || pathname.startsWith('/free-pool') || pathname.startsWith('/learner') || pathname.startsWith('/teacher') || pathname.startsWith('/revision') || pathname.startsWith('/exam-papers')) return null;
+    if (pathname === '/' || pathname === '/learning-videos' || pathname.startsWith('/free-pool') || pathname.startsWith('/learner') || pathname.startsWith('/teacher') || pathname.startsWith('/revision') || pathname.startsWith('/exam-papers') || pathname.startsWith('/live/room/')) return null;
 
     return (
         <div className="sticky top-0 z-[90] border-b border-slate-200/80 bg-white/95 backdrop-blur dark:border-slate-800/80 dark:bg-slate-950/95">
@@ -219,6 +223,7 @@ const MobileBottomNav: React.FC = () => {
 
     const hidden =
         pathname.startsWith('/learner') ||
+        pathname.startsWith('/live/room/') ||
         /^\/exam-papers\/[^/]+\/read/.test(pathname) ||
         !(
             pathname === '/' ||
@@ -228,6 +233,7 @@ const MobileBottomNav: React.FC = () => {
             pathname.startsWith('/guide') ||
             pathname.startsWith('/join') ||
             pathname.startsWith('/class') ||
+            pathname.startsWith('/live') ||
             pathname === '/ai-tutor-kenya' ||
             pathname === '/kcse-past-papers' ||
             pathname === '/kpsea-past-papers' ||
@@ -439,6 +445,10 @@ const App: React.FC = () => {
                             <Route path="/teacher/paper-bank/purchases" element={<PurchasedLibraryView />} />
                             <Route path="/teacher/paper-bank/library" element={<PurchasedLibraryView />} />
                             <Route path="/teacher/creator-studio" element={<CreatorStudioPage />} />
+                            <Route path="/teacher/live-classes" element={<TeacherLiveClassesPage />} />
+                            <Route path="/live" element={<LiveClassDirectoryPage />} />
+                            <Route path="/live/room/:programId" element={<LiveClassroomRoomPage />} />
+                            <Route path="/live/:inviteCode" element={<LiveClassInvitePage />} />
                             <Route path="/teacher/seller" element={<CreatorStudioPage />} />
                             <Route path="/teacher/seller/onboarding" element={<CreatorStudioPage />} />
                             <Route path="/teacher/seller/listings" element={<CreatorStudioPage />} />
