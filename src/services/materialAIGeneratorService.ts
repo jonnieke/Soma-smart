@@ -1,4 +1,4 @@
-import { TeacherMaterial } from '../features/teacher/TeacherMaterialUploadView';
+import { TeacherMaterial, teacherMaterialService } from '../features/teacher/TeacherMaterialUploadView';
 import { convertNotes, generateQuickQuiz } from './geminiService';
 import { academicLanguageForSubject } from './academicLanguagePolicy';
 
@@ -40,13 +40,11 @@ export interface MaterialFlashcardDeck {
   generatedAt: string;
 }
 
-const readGroundedNotes = (material: TeacherMaterial) => {
-  if (!material.fileData || !material.fileType) {
-    throw new Error('This material has no readable source file. Upload it again before using AI study tools.');
-  }
+const readGroundedNotes = async (material: TeacherMaterial) => {
+  const source = await teacherMaterialService.resolveFileBase64(material);
   return convertNotes(
-    material.fileData,
-    material.fileType,
+    source.base64,
+    source.mimeType,
     material.subject,
     material.grade,
     academicLanguageForSubject(material.subject)

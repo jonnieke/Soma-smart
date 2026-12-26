@@ -96,7 +96,7 @@ export const TeacherUsageCompensationDashboard: React.FC = () => {
 
       {/* 4 Main Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        
+
         {/* Accrued Current Month */}
         <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden">
           <div className="flex items-center justify-between">
@@ -167,14 +167,27 @@ export const TeacherUsageCompensationDashboard: React.FC = () => {
       <div className="p-6 rounded-3xl bg-gradient-to-r from-indigo-900 via-slate-900 to-purple-900 text-white shadow-xl relative overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
           <div className="lg:col-span-2 space-y-3">
-            <span className="px-3 py-1 rounded-full bg-indigo-500/30 text-indigo-300 text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5" /> 60/40 Transparent Compensation Model
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-3 py-1 rounded-full bg-indigo-500/30 text-indigo-300 text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" /> 60/40 Transparent Compensation Model
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  overview.monthlyCollectionsSource === 'CLOUD'
+                    ? 'bg-emerald-500/25 text-emerald-300'
+                    : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {overview.monthlyCollectionsSource === 'CLOUD'
+                  ? 'Live Verified Collections'
+                  : 'Local Estimate'}
+              </span>
+            </div>
             <h3 className="text-lg font-black leading-tight">
               Monthly Platform Pool: KES {overview.currentGrossCollectionsKes.toLocaleString()}
             </h3>
             <p className="text-xs text-indigo-200 leading-relaxed max-w-xl">
-              • <strong>60% Educator Pool (KES {overview.currentEducatorPoolKes.toLocaleString()}):</strong> Distributed exclusively among contributing teachers according to candidate revision usage points.<br/>
+              • <strong>60% Educator Pool (KES {overview.currentEducatorPoolKes.toLocaleString()}):</strong> Distributed exclusively among contributing teachers according to candidate revision usage points.<br />
               • <strong>40% Platform Infrastructure:</strong> Powers high-speed server hosting, AI inference, and KICD curriculum moderation.
             </p>
           </div>

@@ -39,6 +39,7 @@ import { MaterialAudioPodcastModal } from '../../components/MaterialAudioPodcast
 import { MaterialDoubtThreadModal } from '../../components/MaterialDoubtThreadModal';
 import { materialRatingService } from '../../services/materialRatingService';
 import { teacherCompensationService } from '../../services/teacherCompensationService';
+import { RevisionLeaderboardPanel } from '../../components/RevisionLeaderboardPanel';
 
 interface Props {
   onStartSession: (data: File | TeacherActivity, mode: RevisionMode) => void;
@@ -105,6 +106,7 @@ const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentG
   const [materials, setMaterials] = useState<TeacherMaterial[]>([]);
   const [activeFilter, setActiveFilter] = useState('All');
   const [previewMat, setPreviewMat] = useState<TeacherMaterial | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [chatMat, setChatMat] = useState<TeacherMaterial | null>(null);
   const [quizMat, setQuizMat] = useState<TeacherMaterial | null>(null);
   const [flashcardMat, setFlashcardMat] = useState<TeacherMaterial | null>(null);
@@ -114,6 +116,12 @@ const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentG
 
   useEffect(() => {
     setMaterials(teacherMaterialService.getPublic());
+    let active = true;
+    void teacherMaterialService.syncFromCloud({ publicOnly: true }).then((list) => {
+      if (active) setMaterials(list);
+    });
+    void materialRatingService.syncFromCloud();
+    return () => { active = false; };
   }, []);
 
   if (materials.length === 0) return null;
@@ -121,27 +129,27 @@ const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentG
   const subjects = ['All', ...Array.from(new Set(materials.map(m => m.subject))).sort()];
   const filtered = activeFilter === 'All' ? materials : materials.filter(m => m.subject === activeFilter);
 
-  const handleView = (mat: TeacherMaterial) => {
+  const handleView = async (mat: TeacherMaterial) => {
     teacherMaterialService.incrementDownloads(mat.id);
     teacherCompensationService.recordUsageEvent(mat.id, mat.teacherId, 'active_candidate', 'VIEW');
     setMaterials(teacherMaterialService.getPublic());
 
     const mimeType = mat.fileType || 'application/octet-stream';
-    const byteCharacters = atob(mat.fileData);
-    const bytes = new Uint8Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) bytes[i] = byteCharacters.charCodeAt(i);
-    const blob = new Blob([bytes], { type: mimeType });
-    const url = URL.createObjectURL(blob);
+    const url = await teacherMaterialService.getDownloadUrl(mat);
+    if (!url) return;
+
     if (mimeType === 'application/pdf') {
+      setPreviewUrl(url);
       setPreviewMat(mat);
-      URL.revokeObjectURL(url);
     } else {
       teacherCompensationService.recordUsageEvent(mat.id, mat.teacherId, 'active_candidate', 'DOWNLOAD');
       const a = document.createElement('a');
       a.href = url;
       a.download = mat.fileName;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
       a.click();
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
     }
   };
 
@@ -357,20 +365,28 @@ const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentG
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
-                    const bytes = atob(previewMat.fileData);
-                    const arr = new Uint8Array(bytes.length);
-                    for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
-                    const blob = new Blob([arr], { type: previewMat.fileType });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url; a.download = previewMat.fileName; a.click();
-                    URL.revokeObjectURL(url);
+                    void (async () => {
+                      const url = previewUrl || (await teacherMaterialService.getDownloadUrl(previewMat));
+                      if (!url) return;
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = previewMat.fileName;
+                      a.target = '_blank';
+                      a.rel = 'noopener noreferrer';
+                      a.click();
+                      if (!previewUrl && url.startsWith('blob:')) URL.revokeObjectURL(url);
+                    })();
                   }}
                   className="flex items-center gap-1.5 px-3 py-2 text-xs font-black text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" /> Download
                 </button>
-                <button onClick={() => setPreviewMat(null)}
+                <button
+                  onClick={() => {
+                    if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+                    setPreviewUrl(null);
+                    setPreviewMat(null);
+                  }}
                   className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                   <X className="w-4 h-4" />
                 </button>
@@ -379,7 +395,7 @@ const TeacherResourcesSection: React.FC<{ studentGrade?: string }> = ({ studentG
             <div className="flex-1 overflow-auto p-2 bg-slate-50 dark:bg-slate-950">
               <iframe
                 title={previewMat.title}
-                src={`data:application/pdf;base64,${previewMat.fileData}`}
+                src={previewUrl || `data:application/pdf;base64,${previewMat.fileData}`}
                 className="w-full h-full min-h-[500px] rounded-xl border-0"
               />
             </div>
@@ -859,6 +875,9 @@ export const RevisionHubPage: React.FC<Props> = ({
 
         {/* ── Teacher Resources Section ── */}
         <TeacherResourcesSection studentGrade={studentProfile?.grade} />
+
+        {/* ── Revision Leaderboard & Top Educators ── */}
+        <RevisionLeaderboardPanel subjects={subjects} />
 
         <div ref={libraryRef}>
           <RevisionPaperLibrary

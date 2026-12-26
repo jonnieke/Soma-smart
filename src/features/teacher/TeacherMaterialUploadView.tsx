@@ -12,6 +12,8 @@ import {
   materialModerationEngineService,
   AIModerationReport,
 } from "../../services/materialModerationEngineService";
+import { supabase } from "../../lib/supabase";
+import { teacherNotificationService } from "../../services/teacherNotificationService";
 
 // ── Types ──
 export interface TeacherMaterial {
@@ -30,6 +32,9 @@ export interface TeacherMaterial {
   fileType: string;
   fileSize: number;
   fileData: string;
+  storagePath?: string;
+  audioScriptEn?: string;
+  audioScriptSw?: string;
   uploadedAt: string;
   downloads: number;
   tags: string[];
@@ -39,8 +44,79 @@ export interface TeacherMaterial {
   aiReport?: AIModerationReport;
 }
 
-// ── Service ──
+// ── Helpers for cloud mapping & base64 conversion ──
+const STORAGE_BUCKET = "teacher-materials";
 const STORAGE_KEY = "soma_teacher_materials";
+
+const mapDbRowToMaterial = (row: any, existing?: TeacherMaterial): TeacherMaterial => ({
+  id: String(row.id),
+  teacherId: String(row.teacher_id),
+  teacherName: String(row.teacher_name || "Educator"),
+  teacherEmail: row.teacher_email || undefined,
+  school: String(row.school || ""),
+  title: String(row.title || ""),
+  description: String(row.description || ""),
+  subject: String(row.subject || "General"),
+  grade: String(row.grade || ""),
+  materialType: (row.material_type || "notes") as TeacherMaterial["materialType"],
+  visibility: (row.visibility || "school") as TeacherMaterial["visibility"],
+  fileName: String(row.file_name || "document"),
+  fileType: String(row.file_type || "application/octet-stream"),
+  fileSize: Number(row.file_size || 0),
+  fileData: existing?.fileData || "",
+  storagePath: row.storage_path || existing?.storagePath || undefined,
+  audioScriptEn: row.audio_script_en || existing?.audioScriptEn || undefined,
+  audioScriptSw: row.audio_script_sw || existing?.audioScriptSw || undefined,
+  uploadedAt: row.uploaded_at || new Date().toISOString(),
+  downloads: Number(row.downloads || 0),
+  tags: Array.isArray(row.tags) ? row.tags : [],
+  moderationStatus: (row.moderation_status || "PENDING") as TeacherMaterial["moderationStatus"],
+  aiReport: row.ai_report || existing?.aiReport || undefined,
+});
+
+const sanitizeStorageFileName = (name: string) =>
+  String(name || "document")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/_+/g, "_")
+    .slice(0, 100);
+
+const toMaterialDbRow = (m: TeacherMaterial) => ({
+  id: m.id,
+  teacher_id: m.teacherId,
+  teacher_name: m.teacherName,
+  teacher_email: m.teacherEmail || null,
+  school: m.school || "",
+  title: m.title,
+  description: m.description || "",
+  subject: m.subject,
+  grade: m.grade,
+  material_type: m.materialType,
+  visibility: m.visibility,
+  file_name: m.fileName,
+  file_type: m.fileType,
+  file_size: m.fileSize,
+  storage_path: m.storagePath || null,
+  downloads: m.downloads || 0,
+  tags: m.tags || [],
+  moderation_status: m.moderationStatus,
+  ai_report: m.aiReport || null,
+  audio_script_en: m.audioScriptEn || null,
+  audio_script_sw: m.audioScriptSw || null,
+  uploaded_at: m.uploadedAt,
+  updated_at: new Date().toISOString(),
+});
+
+const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+
+// ── Service ──
 export const teacherMaterialService = {
   getAll(): TeacherMaterial[] {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]") as TeacherMaterial[]; } catch { return []; }
@@ -48,12 +124,31 @@ export const teacherMaterialService = {
   save(material: TeacherMaterial): void {
     const all = this.getAll();
     const idx = all.findIndex(m => m.id === material.id);
-    if (idx >= 0) all[idx] = material; else all.unshift(material);
+    // Avoid exceeding localStorage quota when file is already stored in Supabase Storage
+    const cached: TeacherMaterial =
+      material.storagePath && material.fileData && material.fileData.length > 512 * 1024
+        ? { ...material, fileData: "" }
+        : material;
+    if (idx >= 0) all[idx] = cached; else all.unshift(cached);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch { /* quota */ }
   },
   delete(id: string): void {
+    const target = this.getAll().find(m => m.id === id);
     const all = this.getAll().filter(m => m.id !== id);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch { /* quota */ }
+
+    void (async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData?.session?.user?.id) return;
+        if (target?.storagePath) {
+          await supabase.storage.from(STORAGE_BUCKET).remove([target.storagePath]);
+        }
+        await supabase.from("teacher_materials").delete().eq("id", id);
+      } catch {
+        // Offline / unauthenticated fallback stays local
+      }
+    })();
   },
   getPublic(): TeacherMaterial[] {
     return this.getAll().filter(m =>
@@ -78,12 +173,166 @@ export const teacherMaterialService = {
         };
       }
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch { /* quota */ }
+
+      void (async () => {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (!sessionData?.session?.user?.id) return;
+          await supabase
+            .from("teacher_materials")
+            .update({
+              moderation_status: decision,
+              ai_report: m.aiReport || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id);
+          await teacherNotificationService.notifyTeacherOfModeration({
+            teacherId: m.teacherId,
+            materialId: m.id,
+            materialTitle: m.title,
+            decision,
+            reason,
+          });
+        } catch {
+          // Offline fallback handled locally
+        }
+      })();
     }
   },
   incrementDownloads(id: string): void {
     const all = this.getAll();
     const m = all.find(x => x.id === id);
     if (m) { m.downloads = (m.downloads || 0) + 1; try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch { /* quota */ } }
+
+    void (async () => {
+      try {
+        await supabase.rpc("increment_teacher_material_downloads", { p_material_id: id });
+      } catch {
+        // Offline / non-cloud material fallback
+      }
+    })();
+  },
+
+  async uploadToCloud(file: File, material: TeacherMaterial): Promise<TeacherMaterial> {
+    let enriched: TeacherMaterial = { ...material };
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const sessionUserId = sessionData?.session?.user?.id;
+      if (sessionUserId) {
+        const safeName = sanitizeStorageFileName(file.name);
+        const path = `${sessionUserId}/${material.id}/${safeName}`;
+        const { error: uploadError } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .upload(path, file, {
+            upsert: true,
+            contentType: file.type || "application/octet-stream",
+          });
+        if (!uploadError) {
+          enriched = {
+            ...material,
+            teacherId: sessionUserId,
+            storagePath: path,
+          };
+          await supabase
+            .from("teacher_materials")
+            .upsert(toMaterialDbRow(enriched));
+        }
+      }
+    } catch {
+      // Gracefully fall back to local persistence when offline
+    }
+    this.save(enriched);
+    return enriched;
+  },
+
+  async syncFromCloud(filter?: { teacherId?: string; publicOnly?: boolean }): Promise<TeacherMaterial[]> {
+    const local = this.getAll();
+    const applyFilter = (list: TeacherMaterial[]) => {
+      if (filter?.publicOnly) {
+        return list.filter(m =>
+          m.moderationStatus === "APPROVED" &&
+          (m.visibility === "public" || m.visibility === "school")
+        );
+      }
+      if (filter?.teacherId) {
+        return list.filter(m => m.teacherId === filter.teacherId);
+      }
+      return list;
+    };
+
+    try {
+      let query = supabase
+        .from("teacher_materials")
+        .select("*")
+        .order("uploaded_at", { ascending: false });
+      if (filter?.publicOnly) {
+        query = query
+          .eq("moderation_status", "APPROVED")
+          .in("visibility", ["public", "school"]);
+      } else if (filter?.teacherId) {
+        query = query.eq("teacher_id", filter.teacherId);
+      }
+
+      const { data, error } = await query;
+      if (error || !Array.isArray(data)) return applyFilter(local);
+
+      const byId = new Map<string, TeacherMaterial>();
+      for (const item of local) byId.set(item.id, item);
+      for (const row of data) {
+        const existing = byId.get(String(row.id));
+        byId.set(String(row.id), mapDbRowToMaterial(row, existing));
+      }
+
+      const merged = Array.from(byId.values()).sort(
+        (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+      );
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch { /* quota */ }
+      return applyFilter(merged);
+    } catch {
+      return applyFilter(local);
+    }
+  },
+
+  async getDownloadUrl(material: TeacherMaterial): Promise<string | null> {
+    if (material.storagePath) {
+      try {
+        const { data, error } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .createSignedUrl(material.storagePath, 3600);
+        if (!error && data?.signedUrl) return data.signedUrl;
+      } catch {
+        // Fall through to inline base64 if available
+      }
+    }
+    if (material.fileData) {
+      const mimeType = material.fileType || "application/octet-stream";
+      const byteCharacters = atob(material.fileData);
+      const bytes = new Uint8Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) bytes[i] = byteCharacters.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mimeType });
+      return URL.createObjectURL(blob);
+    }
+    return null;
+  },
+
+  async resolveFileBase64(material: TeacherMaterial): Promise<{ base64: string; mimeType: string }> {
+    const mimeType = material.fileType || "application/octet-stream";
+    if (material.fileData) {
+      return { base64: material.fileData, mimeType };
+    }
+    if (material.storagePath) {
+      const signedUrl = await this.getDownloadUrl(material);
+      if (signedUrl) {
+        const response = await fetch(signedUrl);
+        if (!response.ok) {
+          throw new Error(`Could not download source file (${response.status}).`);
+        }
+        const buffer = await response.arrayBuffer();
+        const base64 = arrayBufferToBase64(buffer);
+        return { base64, mimeType: response.headers.get("content-type")?.split(";")[0] || mimeType };
+      }
+    }
+    throw new Error("This material has no readable source file. Upload it again before using AI study tools.");
   },
 };
 
@@ -354,6 +603,14 @@ export const TeacherMaterialUploadView: React.FC<Props> = ({
     teacherMaterialService.getAll().filter(m => m.teacherId === activeTeacherId)
   );
 
+  React.useEffect(() => {
+    let active = true;
+    void teacherMaterialService.syncFromCloud({ teacherId: activeTeacherId }).then(list => {
+      if (active) setMyMaterials(list);
+    });
+    return () => { active = false; };
+  }, [activeTeacherId]);
+
   const isAuthenticatedTeacher = isRegistered && (role === UserRole.TEACHER || Boolean(teacherProfile?.id));
 
   const validateFile = (file: File): string | null => {
@@ -433,8 +690,8 @@ export const TeacherMaterialUploadView: React.FC<Props> = ({
         aiReport: report,
       };
 
-      teacherMaterialService.save(material);
-      setUploadedMaterial(material);
+      const saved = await teacherMaterialService.uploadToCloud(droppedFile, material);
+      setUploadedMaterial(saved);
       setMyMaterials(teacherMaterialService.getAll().filter(m => m.teacherId === activeTeacherId));
 
       setDroppedFile(null);
@@ -453,6 +710,7 @@ export const TeacherMaterialUploadView: React.FC<Props> = ({
 
   const handleRegradeMaterial = async (mat: TeacherMaterial) => {
     try {
+      const source = await teacherMaterialService.resolveFileBase64(mat);
       const report = await materialModerationEngineService.evaluateMaterial({
         title: mat.title,
         description: mat.description || "Comprehensive syllabus aligned notes with complete working and past questions.",
@@ -461,8 +719,8 @@ export const TeacherMaterialUploadView: React.FC<Props> = ({
         materialType: mat.materialType,
         fileName: mat.fileName,
         fileSize: mat.fileSize,
-        fileData: mat.fileData,
-        fileType: mat.fileType,
+        fileData: source.base64,
+        fileType: source.mimeType,
         tags: mat.tags,
       });
 
@@ -473,6 +731,22 @@ export const TeacherMaterialUploadView: React.FC<Props> = ({
       };
 
       teacherMaterialService.save(updated);
+      void (async () => {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (!sessionData?.session?.user?.id) return;
+          await supabase
+            .from("teacher_materials")
+            .update({
+              moderation_status: updated.moderationStatus,
+              ai_report: updated.aiReport || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", updated.id);
+        } catch {
+          // Local copy updated above
+        }
+      })();
       setMyMaterials(teacherMaterialService.getAll().filter(m => m.teacherId === activeTeacherId));
       setSelectedReportMaterial(updated);
     } catch (e) {

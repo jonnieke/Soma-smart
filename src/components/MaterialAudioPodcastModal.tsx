@@ -1,12 +1,12 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Headphones, X, Play, Pause, RotateCcw, Sparkles, Radio
+  Headphones, X, Play, Pause, RotateCcw, Sparkles, Radio, Loader2
 } from 'lucide-react';
 import { TeacherMaterial } from '../features/teacher/TeacherMaterialUploadView';
 import { teacherCompensationService } from '../services/teacherCompensationService';
 import { speak, stopSpeech } from '../services/elevenLabsService';
 import { narrationLanguageForSubject } from '../services/academicLanguagePolicy';
-import { convertNotes } from '../services/geminiService';
+import { materialAudioScriptService } from '../services/materialAudioScriptService';
 
 interface MaterialAudioPodcastModalProps {
   material: TeacherMaterial;
@@ -15,9 +15,11 @@ interface MaterialAudioPodcastModalProps {
 
 export const MaterialAudioPodcastModal: React.FC<MaterialAudioPodcastModalProps> = ({ material, onClose }) => {
   const [isPlaying, setIsPlaying] = useState(false);
-  const language = narrationLanguageForSubject(material.subject);
+  const [language, setLanguage] = useState<'EN' | 'SW'>(() => narrationLanguageForSubject(material.subject));
   const [progressPercent, setProgressPercent] = useState(0);
   const [activeScript, setActiveScript] = useState('');
+  const [isCached, setIsCached] = useState(false);
+  const [loadingScript, setLoadingScript] = useState(true);
   const [sourceError, setSourceError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,23 +31,38 @@ export const MaterialAudioPodcastModal: React.FC<MaterialAudioPodcastModalProps>
       'STUDY_MINUTES',
       15
     );
+  }, [material.id, material.teacherId]);
 
+  useEffect(() => {
     let active = true;
+    stopSpeech();
+    setIsPlaying(false);
+    setProgressPercent(0);
     setSourceError(null);
-    void convertNotes(material.fileData, material.fileType, material.subject, material.grade, language)
-      .then(notes => {
+    setLoadingScript(true);
+    setActiveScript('');
+
+    void materialAudioScriptService
+      .generateGroundedAudioScript(material, language)
+      .then((res) => {
         if (!active) return;
-        setActiveScript(notes.simplifiedNotes.slice(0, 2200));
+        setActiveScript(res.script);
+        setIsCached(res.cached);
       })
-      .catch(error => {
-        if (active) setSourceError(error instanceof Error ? error.message : 'This source could not be read reliably.');
+      .catch((error) => {
+        if (active) {
+          setSourceError(error instanceof Error ? error.message : 'This source could not be read reliably.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingScript(false);
       });
 
     return () => {
       active = false;
       stopSpeech();
     };
-  }, [material]);
+  }, [material, language]);
 
   const handlePlayPause = () => {
     if (!activeScript || sourceError) return;
@@ -127,23 +144,68 @@ export const MaterialAudioPodcastModal: React.FC<MaterialAudioPodcastModalProps>
           </div>
 
           {/* Transcript Snippet */}
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 max-h-24 overflow-y-auto leading-relaxed">
-            <p className="font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Audio Transcript:
-            </p>
-            {sourceError || activeScript || 'Reading and verifying the uploaded source…'}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 max-h-28 overflow-y-auto leading-relaxed">
+            <div className="flex items-center justify-between mb-1">
+              <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Audio Transcript:
+              </p>
+              {isCached && activeScript && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                  Cached
+                </span>
+              )}
+            </div>
+            {loadingScript ? (
+              <span className="inline-flex items-center gap-2 text-slate-500">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Generating grounded {language === 'SW' ? 'Kiswahili' : 'English'} lesson script…
+              </span>
+            ) : (
+              sourceError || activeScript || 'Reading and verifying the uploaded source…'
+            )}
           </div>
+
+          {/* Progress Bar */}
+          {progressPercent > 0 && (
+            <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-indigo-600 transition-all duration-500"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          )}
 
           {/* Controls */}
           <div className="space-y-4">
             
-            {/* Subject-controlled narration language */}
-            <div className="flex items-center justify-between text-xs">
-              <div className="rounded-xl bg-slate-100 px-3 py-2 font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {language === 'SW'
-                  ? 'Kiswahili subject · native Kiswahili voice required'
-                  : 'English academic narration'}
+            {/* Language switcher */}
+            <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setLanguage('EN')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                    language === 'EN'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('SW')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                    language === 'SW'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Kiswahili
+                </button>
               </div>
+              <span className="text-[11px] font-semibold text-slate-400">
+                Grounded in source notes
+              </span>
             </div>
 
             {/* Play Button Row */}

@@ -1,4 +1,4 @@
-import { TeacherMaterial } from '../features/teacher/TeacherMaterialUploadView';
+import { TeacherMaterial, teacherMaterialService } from '../features/teacher/TeacherMaterialUploadView';
 import { callGeminiProxy, convertNotes } from './geminiService';
 import { academicLanguageForSubject, academicLanguageInstruction } from './academicLanguagePolicy';
 
@@ -14,18 +14,17 @@ export interface DocumentChatMessage {
 const sourceCache = new Map<string, Promise<Awaited<ReturnType<typeof convertNotes>>>>();
 
 const getGroundedSource = (material: TeacherMaterial) => {
-  if (!material.fileData || !material.fileType) {
-    throw new Error('This material has no readable source file. Upload it again before asking Akili.');
-  }
   const cacheKey = `${material.id}:${material.fileSize}:${material.uploadedAt}`;
   let pending = sourceCache.get(cacheKey);
   if (!pending) {
-    pending = convertNotes(
-      material.fileData,
-      material.fileType,
-      material.subject,
-      material.grade,
-      academicLanguageForSubject(material.subject)
+    pending = teacherMaterialService.resolveFileBase64(material).then(source =>
+      convertNotes(
+        source.base64,
+        source.mimeType,
+        material.subject,
+        material.grade,
+        academicLanguageForSubject(material.subject)
+      )
     );
     sourceCache.set(cacheKey, pending);
   }

@@ -27,6 +27,9 @@ const typeLabel = (type: string) => {
     case 'NOTE': return 'Notes';
     case 'CLASS_NOTE': return 'Class notes';
     case 'CLASS_QUIZ': return 'Class quiz';
+    case 'DOUBT_POSTED': return 'Student doubt';
+    case 'DOUBT_ANSWERED': return 'Teacher reply';
+    case 'MATERIAL_MODERATED': return 'Moderation';
     default: return 'Update';
   }
 };
@@ -62,7 +65,38 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ className = 
   useEffect(() => {
     load();
     const timer = window.setInterval(load, 60000);
-    return () => window.clearInterval(timer);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let active = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      const uid = data.session?.user?.id;
+      if (!active || !uid) return;
+      channel = supabase
+        .channel(`user-notifications-${uid}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'user_notifications',
+            filter: `user_id=eq.${uid}`,
+          },
+          (payload) => {
+            const row = payload.new as AppNotification | undefined;
+            if (!row?.id) return;
+            setItems((current) =>
+              current.some((item) => item.id === row.id) ? current : [row, ...current]
+            );
+          }
+        )
+        .subscribe();
+    });
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      if (channel) void supabase.removeChannel(channel);
+    };
   }, []);
 
   useEffect(() => {

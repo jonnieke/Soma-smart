@@ -31,7 +31,8 @@ export const AdminModerationView: React.FC = () => {
   const [pendingListings, setPendingListings] = useState<MarketplaceListing[]>([]);
   const [teacherMaterials, setTeacherMaterials] = useState<TeacherMaterial[]>([]);
   const [settlements, setSettlements] = useState<TeacherMonthlySettlement[]>([]);
-  const [settlementResult, setSettlementResult] = useState<{ totalEducatorDisbursedKes: number; teacherCount: number } | null>(null);
+  const [settlementResult, setSettlementResult] = useState<{ totalEducatorDisbursedKes: number; teacherCount: number; source: 'SERVER_RPC' | 'LOCAL_SIMULATION' } | null>(null);
+  const [runningBatch, setRunningBatch] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
   const [showRejectInput, setShowRejectInput] = useState<Record<string, boolean>>({});
@@ -42,6 +43,7 @@ export const AdminModerationView: React.FC = () => {
     setPendingListings(paperBankMarketplaceService.getPendingModerationListings());
     setTeacherMaterials(teacherMaterialService.getAll());
     setSettlements(teacherCompensationService.getSettlements());
+    void teacherMaterialService.syncFromCloud().then((list) => setTeacherMaterials(list));
     void teacherCompensationService.syncFromCloud().then(() => {
       setSettlements(teacherCompensationService.getSettlements());
     });
@@ -71,17 +73,24 @@ export const AdminModerationView: React.FC = () => {
     triggerDownload(json, `soma-60-40-settlements-${dateStamp}.json`, 'application/json;charset=utf-8;');
   };
 
-  const handleRunBatchSettlement = () => {
-    const res = teacherCompensationService.runPlatformMonthlySettlement();
-    setSettlements(teacherCompensationService.getSettlements());
-    setSettlementResult({
-      totalEducatorDisbursedKes: res.totalEducatorDisbursedKes,
-      teacherCount: res.teacherCount,
-    });
-    setActionLog((prev) => [
-      { id: 'Batch Payout', action: `Disbursed KES ${res.totalEducatorDisbursedKes.toLocaleString()} to ${res.teacherCount} teachers via M-Pesa`, at: new Date().toLocaleTimeString() },
-      ...prev,
-    ]);
+  const handleRunBatchSettlement = async () => {
+    setRunningBatch(true);
+    try {
+      const res = await teacherCompensationService.runServerMonthlySettlement();
+      setSettlements(teacherCompensationService.getSettlements());
+      setSettlementResult({
+        totalEducatorDisbursedKes: res.totalEducatorDisbursedKes,
+        teacherCount: res.teacherCount,
+        source: res.source,
+      });
+      const label = res.source === 'SERVER_RPC' ? 'Server RPC Scheduled' : 'Local Preview';
+      setActionLog((prev) => [
+        { id: 'Batch Payout', action: `[${label}] KES ${res.totalEducatorDisbursedKes.toLocaleString()} across ${res.teacherCount} teachers`, at: new Date().toLocaleTimeString() },
+        ...prev,
+      ]);
+    } finally {
+      setRunningBatch(false);
+    }
   };
 
   const handleModerateMarketplace = async (listingId: string, decision: 'APPROVED' | 'REJECTED') => {
@@ -411,10 +420,11 @@ export const AdminModerationView: React.FC = () => {
               </p>
             </div>
             <button
-              onClick={handleRunBatchSettlement}
-              className="px-6 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-2xl text-xs font-black shadow-lg shadow-emerald-900/40 transition-all transform hover:scale-105 shrink-0"
+              onClick={() => void handleRunBatchSettlement()}
+              disabled={runningBatch}
+              className="px-6 py-3.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-slate-950 rounded-2xl text-xs font-black shadow-lg shadow-emerald-900/40 transition-all transform hover:scale-105 shrink-0"
             >
-              Run End-of-Month Settlement Batch
+              {runningBatch ? 'Running Settlement…' : 'Run End-of-Month Settlement Batch'}
             </button>
           </div>
 
@@ -423,7 +433,10 @@ export const AdminModerationView: React.FC = () => {
             <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl flex items-center gap-3 text-xs text-emerald-900 dark:text-emerald-200">
               <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
               <span>
-                Batch processed! Successfully credited <strong>KES {settlementResult.totalEducatorDisbursedKes.toLocaleString()}</strong> across <strong>{settlementResult.teacherCount}</strong> educators via M-Pesa.
+                {settlementResult.source === 'SERVER_RPC'
+                  ? 'Server settlement scheduled from verified collections!'
+                  : 'Local simulation completed (sign in as admin to run live RPC).'}
+                {' '}Calculated <strong>KES {settlementResult.totalEducatorDisbursedKes.toLocaleString()}</strong> across <strong>{settlementResult.teacherCount}</strong> educators.
               </span>
             </div>
           )}

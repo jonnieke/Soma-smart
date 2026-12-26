@@ -61,11 +61,13 @@ export interface TeacherCompensationOverview {
   totalInteractiveSessions: number;
   materialBreakdowns: MaterialUsageStats[];
   settlementHistory: TeacherMonthlySettlement[];
+  monthlyCollectionsSource?: 'CLOUD' | 'LOCAL_ESTIMATE';
 }
 
 const USAGE_EVENTS_KEY = 'soma_teacher_usage_events';
 const MONTHLY_SETTLEMENTS_KEY = 'soma_teacher_monthly_settlements';
 const MONTHLY_GROSS_COLLECTIONS_KEY = 'soma_platform_monthly_collections';
+const MONTHLY_COLLECTIONS_SOURCE_KEY = 'soma_platform_monthly_collections_source';
 const MATERIAL_RATINGS_STORAGE_KEY = 'soma_teacher_material_ratings';
 
 const getMaterialRatingQuality = (
@@ -183,6 +185,69 @@ export const teacherCompensationService = {
     } catch {
       return 450000;
     }
+  },
+
+  getMonthlyCollectionsSource(monthKey: string): 'CLOUD' | 'LOCAL_ESTIMATE' {
+    try {
+      const stored = localStorage.getItem(MONTHLY_COLLECTIONS_SOURCE_KEY);
+      const map: Record<string, 'CLOUD' | 'LOCAL_ESTIMATE'> = stored ? JSON.parse(stored) : {};
+      return map[monthKey] === 'CLOUD' ? 'CLOUD' : 'LOCAL_ESTIMATE';
+    } catch {
+      return 'LOCAL_ESTIMATE';
+    }
+  },
+
+  async fetchMonthlyGrossCollectionsFromCloud(monthKey?: string): Promise<{
+    grossCollectionsKes: number;
+    educatorPoolKes: number;
+    platformFeeKes: number;
+    paidTransactionCount: number;
+    source: 'CLOUD' | 'LOCAL_ESTIMATE';
+  }> {
+    const key = monthKey || this.getCurrentMonthKey();
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user?.id) {
+        const { data, error } = await supabase.rpc('get_monthly_platform_collections', {
+          p_month_key: key,
+        });
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!error && row && row.gross_collections_kes !== undefined) {
+          const gross = Number(row.gross_collections_kes || 0);
+          try {
+            const stored = localStorage.getItem(MONTHLY_GROSS_COLLECTIONS_KEY);
+            const collections: Record<string, number> = stored ? JSON.parse(stored) : { ...SEED_MONTHLY_COLLECTIONS };
+            collections[key] = gross;
+            localStorage.setItem(MONTHLY_GROSS_COLLECTIONS_KEY, JSON.stringify(collections));
+
+            const srcStored = localStorage.getItem(MONTHLY_COLLECTIONS_SOURCE_KEY);
+            const srcMap: Record<string, 'CLOUD' | 'LOCAL_ESTIMATE'> = srcStored ? JSON.parse(srcStored) : {};
+            srcMap[key] = 'CLOUD';
+            localStorage.setItem(MONTHLY_COLLECTIONS_SOURCE_KEY, JSON.stringify(srcMap));
+          } catch {
+            // ignore storage quota
+          }
+          return {
+            grossCollectionsKes: gross,
+            educatorPoolKes: Number(row.educator_pool_kes ?? gross * 0.60),
+            platformFeeKes: Number(row.platform_fee_kes ?? gross * 0.40),
+            paidTransactionCount: Number(row.paid_transaction_count || 0),
+            source: 'CLOUD',
+          };
+        }
+      }
+    } catch {
+      // Fallback to local estimate below
+    }
+
+    const gross = this.getMonthlyGrossCollections(key);
+    return {
+      grossCollectionsKes: gross,
+      educatorPoolKes: Math.round(gross * 0.60),
+      platformFeeKes: Math.round(gross * 0.40),
+      paidTransactionCount: 0,
+      source: 'LOCAL_ESTIMATE',
+    };
   },
 
   getAllUsageEvents(): UsageEvent[] {
@@ -311,6 +376,8 @@ export const teacherCompensationService = {
           JSON.stringify(Array.from(settlementById.values()))
         );
       }
+
+      await this.fetchMonthlyGrossCollectionsFromCloud();
     } catch {
       // Retain localStorage snapshot when cloud sync is unavailable
     }
@@ -413,6 +480,7 @@ export const teacherCompensationService = {
       totalInteractiveSessions,
       materialBreakdowns,
       settlementHistory: settlements,
+      monthlyCollectionsSource: this.getMonthlyCollectionsSource(currentMonthKey),
     };
   },
 
@@ -537,6 +605,67 @@ export const teacherCompensationService = {
       totalPlatformFeesKes: platformFees,
       teacherCount: newSettlements.length,
     };
+  },
+
+  /**
+   * Attempts server-side 60/40 settlement via Supabase RPC (admin only),
+   * falling back cleanly to local simulation when offline/unauthenticated.
+   */
+  async runServerMonthlySettlement(targetMonthKey?: string): Promise<{
+    settlements: TeacherMonthlySettlement[];
+    totalEducatorDisbursedKes: number;
+    totalPlatformFeesKes: number;
+    teacherCount: number;
+    source: 'SERVER_RPC' | 'LOCAL_SIMULATION';
+  }> {
+    const monthKey = targetMonthKey || this.getCurrentMonthKey();
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user?.id) {
+        const { data, error } = await supabase.rpc('run_monthly_teacher_settlement', {
+          p_month_key: monthKey,
+        });
+        if (!error && Array.isArray(data)) {
+          const mapped: TeacherMonthlySettlement[] = data.map((row: any) => ({
+            id: row.id,
+            monthKey: row.month_key,
+            monthName: row.month_name,
+            teacherId: row.teacher_id,
+            teacherName: row.teacher_name,
+            phone: row.phone,
+            totalPlatformCollectionsKes: Number(row.total_platform_collections_kes),
+            totalEducatorPoolKes: Number(row.total_educator_pool_kes),
+            platformFeePoolKes: Number(row.platform_fee_pool_kes),
+            teacherUsagePoints: Number(row.teacher_usage_points),
+            totalPlatformUsagePoints: Number(row.total_platform_usage_points),
+            earnedPercentage: Number(row.earned_percentage),
+            earnedAmountKes: Number(row.earned_amount_kes),
+            payoutStatus: row.payout_status,
+            mpesaReceiptNumber: row.mpesa_receipt_number || undefined,
+            disbursedAt: row.disbursed_at || undefined,
+          }));
+
+          const existing = this.getSettlements();
+          const byId = new Map<string, TeacherMonthlySettlement>();
+          for (const s of existing) byId.set(s.id, s);
+          for (const s of mapped) byId.set(s.id, s);
+          localStorage.setItem(MONTHLY_SETTLEMENTS_KEY, JSON.stringify(Array.from(byId.values())));
+
+          return {
+            settlements: mapped,
+            totalEducatorDisbursedKes: mapped.reduce((sum, s) => sum + s.earnedAmountKes, 0),
+            totalPlatformFeesKes: mapped[0]?.platformFeePoolKes || 0,
+            teacherCount: mapped.length,
+            source: 'SERVER_RPC',
+          };
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+
+    const local = this.runPlatformMonthlySettlement(monthKey);
+    return { ...local, source: 'LOCAL_SIMULATION' };
   },
 
   exportSettlementsToCsv(settlements: TeacherMonthlySettlement[]): string {

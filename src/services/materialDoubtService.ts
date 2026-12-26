@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { teacherNotificationService } from './teacherNotificationService';
 
 export interface DoubtReply {
   id: string;
@@ -181,6 +182,14 @@ export const materialDoubtService = {
       }
     })();
 
+    void teacherNotificationService.notifyTeacherOfDoubt({
+      teacherId: newDoubt.teacherId,
+      doubtId: newDoubt.id,
+      studentName: newDoubt.studentName,
+      materialTitle: newDoubt.materialTitle,
+      question: newDoubt.question,
+    });
+
     return newDoubt;
   },
 
@@ -227,6 +236,15 @@ export const materialDoubtService = {
         // Local persistence remains authoritative offline
       }
     })();
+
+    if (senderRole === 'TEACHER') {
+      void teacherNotificationService.notifyStudentOfDoubtReply({
+        studentId: doubt.studentId,
+        doubtId: doubt.id,
+        teacherName: senderName,
+        materialTitle: doubt.materialTitle,
+      });
+    }
 
     return doubt;
   },

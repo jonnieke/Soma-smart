@@ -15,6 +15,7 @@ import {
   XP_RULES,
 } from '../services/gamificationService';
 import { LearnerActivity } from '../types';
+import { revisionLeaderboardService } from '../services/revisionLeaderboardService';
 
 interface MaterialAIQuizModalProps {
   material: TeacherMaterial;
@@ -22,7 +23,7 @@ interface MaterialAIQuizModalProps {
 }
 
 export const MaterialAIQuizModal: React.FC<MaterialAIQuizModalProps> = ({ material, onClose }) => {
-  const { saveActivity, learnerHistory } = useApp();
+  const { saveActivity, learnerHistory, studentProfile, userId } = useApp();
   const [quiz, setQuiz] = useState<MaterialQuiz | null>(null);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -78,6 +79,15 @@ export const MaterialAIQuizModal: React.FC<MaterialAIQuizModalProps> = ({ materi
       details: `Teacher Material Quiz (${earned}/${quiz.totalMarks} marks)`,
     };
     void saveActivity(activity);
+
+    revisionLeaderboardService.recordQuizScore({
+      learnerId: userId || studentProfile?.id || 'local_candidate',
+      learnerName: studentProfile?.name || 'Candidate',
+      subject: material.subject,
+      materialId: material.id,
+      scorePercent: pct,
+      xpEarned: xp,
+    });
 
     // Record session completion bonus points
     teacherCompensationService.recordUsageEvent(
