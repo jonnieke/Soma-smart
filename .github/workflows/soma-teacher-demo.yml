@@ -1,0 +1,25 @@
+name: Soma Teacher demo checks
+on:
+  pull_request:
+    paths:
+      - 'demo/soma-teacher/**'
+      - 'scripts/build-soma-teacher-demo.mjs'
+      - 'playwright.demo.config.ts'
+      - 'src/features/teacher/somaTeacher*.ts'
+      - 'src/data/grade10CurriculumDraft.json'
+      - 'supabase/functions/_shared/somaTeacherPilot.ts'
+      - '.github/workflows/soma-teacher-demo.yml'
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/build-soma-teacher-demo.mjs
+      - run: npx playwright test --config playwright.demo.config.ts
